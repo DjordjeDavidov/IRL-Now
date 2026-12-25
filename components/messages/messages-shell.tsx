@@ -357,7 +357,7 @@ export function MessagesShell({ conversations: initialConversations, communityCh
               </div>
               <p className="mt-5 text-xl font-semibold text-white">No conversations yet</p>
               <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                Once people start showing up here, you'll be able to open a one-on-one thread and keep the conversation going.
+                Once people start showing up here, you&apos;ll be able to open a one-on-one thread and keep the conversation going.
               </p>
             </div>
           </div>

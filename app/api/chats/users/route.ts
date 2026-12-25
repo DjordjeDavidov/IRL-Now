@@ -16,9 +16,7 @@ export async function GET(request: Request) {
     const users = await searchDirectMessageUsers(currentUserId, query);
 
     return NextResponse.json({ users });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to search users.";
-
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Unable to search users." }, { status: 500 });
   }
 }

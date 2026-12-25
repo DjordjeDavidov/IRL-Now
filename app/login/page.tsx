@@ -1,45 +1,26 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { isSupabaseAuthEnabled } from "@/lib/auth/config";
 import { loginAction } from "@/actions/auth";
-import { AuthCard } from "@/components/auth-card";
-import { Navbar } from "@/components/navbar";
+import { AuthForm } from "@/components/auth/auth-form";
+import { AuthShell, authMetadata } from "@/components/auth/auth-shell";
+import { EntryNotice, SocialActions } from "@/components/auth/auth-entry";
+import styles from "@/components/auth/auth.module.css";
 import { getCurrentUser } from "@/server/auth";
 
-export default async function LoginPage() {
+export const metadata = authMetadata("Log in");
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
   const user = await getCurrentUser();
-
-  if (user) {
-    redirect("/home");
-  }
-
+  if (user) redirect(user.profiles?.full_name ? "/home" : "/onboarding");
+  const { notice } = await searchParams;
   return (
-    <div className="app-shell">
-      <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col px-4 pb-12 pt-4 sm:px-6 lg:px-8">
-        <Navbar />
-        <div className="grid flex-1 items-center gap-8 py-10 lg:grid-cols-[1fr_440px]">
-          <section className="hidden lg:block">
-            <p className="text-sm font-semibold uppercase tracking-[0.26em] text-emerald-300">
-              Welcome back
-            </p>
-            <h1 className="section-title mt-4 max-w-xl text-5xl leading-tight text-slate-50">
-              Pick up where you left off and see what your people are up to.
-            </h1>
-            <p className="mt-6 max-w-xl text-base leading-7 text-slate-300">
-              Check new posts, discover active communities, and find plans that match
-              your style.
-            </p>
-          </section>
-          <AuthCard
-            action={loginAction}
-            fields={["email", "password"]}
-            footerHref="/register"
-            footerText="Need an account?"
-            footerLinkLabel="Sign up"
-            submitLabel="Log in"
-            title="Log in"
-            description="Use your email and password to get back into SyncUp."
-          />
-        </div>
-      </div>
-    </div>
+    <AuthShell title="Welcome back." subtitle="Ready to make more plans?">
+      <EntryNotice notice={notice} />
+      <AuthForm mode="login" submit={loginAction} />
+      <SocialActions returnTo="login" />
+      <p className={styles.footer}>Don&apos;t have an account? <Link href="/register">Create account</Link></p>
+      {isSupabaseAuthEnabled() && <p className={styles.legacy}><Link href="/register?notice=legacy">Link an older IRL Now account</Link></p>}
+    </AuthShell>
   );
 }

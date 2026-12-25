@@ -1,3 +1,4 @@
+import { toNavbarUser, toProfileSetupUser } from "@/lib/user-projections";
 import { redirect } from "next/navigation";
 import { onboardingAction } from "@/actions/profile";
 import { Navbar } from "@/components/navbar";
@@ -17,7 +18,7 @@ export default async function OnboardingPage() {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-12 pt-4 sm:px-6 lg:px-8">
-        <Navbar user={currentUser} />
+        <Navbar user={toNavbarUser(currentUser)} />
         <div className="grid gap-8 py-8 lg:grid-cols-[320px_1fr]">
           <aside className="space-y-5">
             <div className="surface-card rounded-3xl p-6">
@@ -42,7 +43,7 @@ export default async function OnboardingPage() {
             activityCategories={data.activityCategories}
             interests={data.interests}
             languages={data.languages}
-            user={currentUser}
+            user={toProfileSetupUser(currentUser)}
             vibeTags={data.vibeTags}
           />
         </div>

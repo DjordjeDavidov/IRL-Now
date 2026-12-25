@@ -1,8 +1,10 @@
-"use server";
+import "server-only";
 
+import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
 import { Prisma } from "@/lib/prisma-generated";
 import { activity_status, community_visibility, invite_visibility } from "@/lib/prisma-generated";
 import { getCommunityCategoryLabel } from "@/lib/community-categories";
+import { availableUserWhere, publicCommunityWhere, upcomingActivityWhere, visibleActivityWhere, visibleCommunityWhere, visiblePostWhere, visibleProfileWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
 import {
   ensureCommunityMemberLastReadAtColumn,
@@ -17,10 +19,11 @@ import { calculateUserMatchScore, type MatchableUser } from "@/lib/user-match";
 import { computeProfileCautionState } from "@/lib/trust-safety";
 import { getMeetupFeedbackDelegate, safeFindManyMeetupFeedback } from "@/lib/meetup-feedback-store";
 
-const feedPostInclude = {
+const feedPostInclude = (viewerId: string) => ({
   users: {
-    include: {
-      profiles: true,
+    select: {
+      ...publicUserSelect,
+      profiles: { select: publicProfileSelect },
     },
   },
   communities: true,
@@ -41,10 +44,12 @@ const feedPostInclude = {
   post_likes: true,
   post_saves: true,
   post_comments: {
+    where: { users: { is: visibleProfileWhere(viewerId) } },
     include: {
       users: {
-        include: {
-          profiles: true,
+        select: {
+          ...publicUserSelect,
+          profiles: { select: publicProfileSelect },
         },
       },
     },
@@ -61,7 +66,7 @@ const feedPostInclude = {
     },
   },
   poll_votes: true,
-} satisfies Prisma.postsInclude;
+} satisfies Prisma.postsInclude);
 
 function createCommunityCategoryKey(category: string | null | undefined, customCategory: string | null | undefined) {
   const value = customCategory || category;
@@ -116,57 +121,6 @@ function toMatchableUser(input: {
   };
 }
 
-async function getInviteEligibleAuthorIds(userId: string) {
-  const relationships = await prisma.follows.findMany({
-    where: {
-      OR: [
-        { follower_id: userId },
-        { following_id: userId },
-      ],
-    },
-    select: {
-      follower_id: true,
-      following_id: true,
-    },
-  });
-
-  return Array.from(
-    new Set(
-      relationships.flatMap((relationship) => [
-        relationship.follower_id,
-        relationship.following_id,
-      ]),
-    ),
-  );
-}
-
-function getVisiblePostsWhere(
-  viewerId: string,
-  inviteEligibleAuthorIds: string[],
-  extraWhere: Prisma.postsWhereInput = {},
-): Prisma.postsWhereInput {
-  return {
-    AND: [
-      extraWhere,
-      {
-        OR: [
-          { community_id: null },
-          { communities: { visibility: community_visibility.PUBLIC } },
-          { communities: { community_members: { some: { user_id: viewerId } } } },
-        ],
-      },
-      {
-        OR: [
-          { post_type: { not: "INVITE_POST" } },
-          { invite_visibility: invite_visibility.PUBLIC },
-          { author_id: viewerId },
-          { author_id: { in: inviteEligibleAuthorIds } },
-        ],
-      },
-    ],
-  };
-}
-
 export async function getOnboardingData() {
   const [languages, interests, vibeTags, activityCategories] = await Promise.all([
     prisma.languages.findMany({ orderBy: { name: "asc" } }),
@@ -184,19 +138,19 @@ export async function getOnboardingData() {
 }
 
 export async function getHomeFeedData(userId: string) {
-  const inviteEligibleAuthorIds = await getInviteEligibleAuthorIds(userId);
 
   const [posts, currentUser] = await Promise.all([
     prisma.posts.findMany({
-      where: getVisiblePostsWhere(userId, inviteEligibleAuthorIds),
+      where: visiblePostWhere(userId),
       orderBy: { created_at: "desc" },
       take: 20,
-      include: feedPostInclude,
+      include: feedPostInclude(userId),
     }),
     prisma.users.findUnique({
       where: { id: userId },
-      include: {
-        profiles: true,
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
         user_interests: { select: { interest_id: true } },
         user_vibe_tags: { select: { vibe_tag_id: true } },
         user_activity_preferences: { select: { category_id: true } },
@@ -276,7 +230,7 @@ export async function getHomeFeedData(userId: string) {
   // 5. If fewer than 4, add popular communities not already selected to fill up to 4.
   // This ensures relevant communities are prioritized, with sensible fallbacks to popular ones.
   const communityWhere: Prisma.communitiesWhereInput = {
-    visibility: community_visibility.PUBLIC,
+    ...publicCommunityWhere(userId),
     owner_id: { not: userId },
     community_members: {
       none: { user_id: userId },
@@ -297,12 +251,14 @@ export async function getHomeFeedData(userId: string) {
   const [peopleCandidates, communityCandidates, activityCandidates] = await Promise.all([
     prisma.users.findMany({
       where: {
-        id: { not: userId },
-        profiles: { isNot: null },
-        OR: peopleFilterOr.length > 0 ? peopleFilterOr : [{ profiles: { isNot: null } }],
+        AND: [visibleProfileWhere(userId), {
+          id: { not: userId },
+          OR: peopleFilterOr.length > 0 ? peopleFilterOr : [{ profiles: { isNot: null } }],
+        }],
       },
-      include: {
-        profiles: true,
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
         user_interests: { select: { interest_id: true } },
         user_vibe_tags: { select: { vibe_tag_id: true } },
         user_activity_preferences: { select: { category_id: true } },
@@ -349,22 +305,9 @@ export async function getHomeFeedData(userId: string) {
     }),
     prisma.activities.findMany({
       where: {
-        status: activity_status.OPEN,
-        start_time: {
-          gte: new Date(),
-        },
-        activity_participants: {
-          none: {
-            user_id: userId,
-          },
-        },
-        OR: [
-          { community_id: null },
-          { communities: { visibility: community_visibility.PUBLIC } },
-          ...(joinedCommunityIds.length > 0
-            ? [{ community_id: { in: joinedCommunityIds } }]
-            : []),
-        ],
+        ...upcomingActivityWhere(userId, new Date()),
+        status: "OPEN",
+        activity_participants: { none: { user_id: userId } },
       },
       orderBy: { start_time: "asc" },
       take: 50,
@@ -439,7 +382,7 @@ export async function getHomeFeedData(userId: string) {
     const selectedIds = communities.map((c) => c.id);
     const additionalCommunities = await prisma.communities.findMany({
       where: {
-        visibility: community_visibility.PUBLIC,
+        ...publicCommunityWhere(userId),
         owner_id: { not: userId },
         community_members: {
           none: { user_id: userId },
@@ -531,13 +474,13 @@ export async function getHomeFeedData(userId: string) {
 }
 
 async function getProfilePageDataForTarget(viewerId: string, targetUserId: string) {
-  const inviteEligibleAuthorIds = await getInviteEligibleAuthorIds(viewerId);
   const meetupFeedbackDelegate = getMeetupFeedbackDelegate();
   const [user, viewerUser, posts, likedPostRows, savedPostRows, followerRows, followingRows, followerUsers, followingUsers, viewerFollowingRows, viewerFollow, trustFeedbackRows] = await Promise.all([
     prisma.users.findUnique({
-      where: { id: targetUserId },
-      include: {
-        profiles: true,
+      where: { id: targetUserId, AND: [visibleProfileWhere(viewerId)] },
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
         user_interests: {
           include: {
             interests: true,
@@ -559,6 +502,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
           },
         },
         communities: {
+          where: visibleCommunityWhere(viewerId),
           include: {
             _count: {
               select: {
@@ -569,6 +513,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
           orderBy: { created_at: "desc" },
         },
         community_members: {
+          where: { communities: { is: visibleCommunityWhere(viewerId) } },
           select: {
             community_id: true,
             user_id: true,
@@ -598,6 +543,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
           orderBy: { joined_at: "desc" },
         },
         activities: {
+          where: visibleActivityWhere(viewerId),
           include: {
             communities: true,
             _count: {
@@ -609,6 +555,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
           orderBy: { created_at: "desc" },
         },
         activity_participants: {
+          where: { activities: { is: visibleActivityWhere(viewerId) } },
           include: {
             activities: {
               include: {
@@ -627,8 +574,9 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
     }),
     prisma.users.findUnique({
       where: { id: viewerId },
-      include: {
-        profiles: true,
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
         user_interests: { select: { interest_id: true } },
         user_vibe_tags: { select: { vibe_tag_id: true } },
         user_languages: { select: { language_id: true } },
@@ -662,21 +610,21 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
       },
     }),
     prisma.posts.findMany({
-      where: getVisiblePostsWhere(viewerId, inviteEligibleAuthorIds, {
+      where: visiblePostWhere(viewerId, {
         author_id: targetUserId,
       }),
-      include: feedPostInclude,
+      include: feedPostInclude(viewerId),
       orderBy: { created_at: "desc" },
       take: 40,
     }),
     prisma.post_likes.findMany({
       where: {
-        user_id: targetUserId,
-        posts: getVisiblePostsWhere(viewerId, inviteEligibleAuthorIds),
+        user_id: viewerId === targetUserId ? targetUserId : { in: [] },
+        posts: visiblePostWhere(viewerId),
       },
       include: {
         posts: {
-          include: feedPostInclude,
+          include: feedPostInclude(viewerId),
         },
       },
       orderBy: { created_at: "desc" },
@@ -684,12 +632,12 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
     }),
     prisma.post_saves.findMany({
       where: {
-        user_id: targetUserId,
-        posts: getVisiblePostsWhere(viewerId, inviteEligibleAuthorIds),
+        user_id: viewerId === targetUserId ? targetUserId : { in: [] },
+        posts: visiblePostWhere(viewerId),
       },
       include: {
         posts: {
-          include: feedPostInclude,
+          include: feedPostInclude(viewerId),
         },
       },
       orderBy: { created_at: "desc" },
@@ -714,10 +662,12 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
     prisma.follows.findMany({
       where: {
         following_id: targetUserId,
+        users_follows_follower_idTousers: { is: visibleProfileWhere(viewerId) },
       },
       include: {
         users_follows_follower_idTousers: {
-          include: {
+          select: {
+            ...publicUserSelect,
             profiles: {
               select: {
                 full_name: true,
@@ -735,10 +685,12 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
     prisma.follows.findMany({
       where: {
         follower_id: targetUserId,
+        users_follows_following_idTousers: { is: visibleProfileWhere(viewerId) },
       },
       include: {
         users_follows_following_idTousers: {
-          include: {
+          select: {
+            ...publicUserSelect,
             profiles: {
               select: {
                 full_name: true,
@@ -821,11 +773,6 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
       ? communities.map((community) => community.id)
       : viewerUser?.community_members.map((entry) => entry.community_id) ?? [],
   );
-  const viewerActivityIds = new Set(
-    viewerId === targetUserId
-      ? activities.map((activity) => activity.id)
-      : viewerUser?.activity_participants.map((entry) => entry.activity_id) ?? [],
-  );
   const visibleCommunities = communities.filter(
     (community) =>
       viewerId === targetUserId ||
@@ -833,13 +780,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
       community.owner_id === viewerId ||
       viewerCommunityIds.has(community.id),
   );
-  const visibleActivities = activities.filter(
-    (activity) =>
-      viewerId === targetUserId ||
-      activity.invite_visibility === invite_visibility.PUBLIC ||
-      activity.creator_id === viewerId ||
-      viewerActivityIds.has(activity.id),
-  );
+  const visibleActivities = activities;
   const viewerFollowingIds = new Set(
     viewerId === targetUserId
       ? followingRows.map((row) => row.following_id)
@@ -901,7 +842,11 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
 
   return {
     user: {
-      ...user,
+      id: user.id,
+      username: user.username,
+      created_at: user.created_at,
+      user_interests: user.user_interests,
+      user_vibe_tags: user.user_vibe_tags,
       profile: user.profiles,
       isFollowedByViewer: Boolean(viewerFollow),
       matchScore,
@@ -934,6 +879,7 @@ export async function getProfilePageDataByUsername(viewerId: string, username: s
   const target = await prisma.users.findUnique({
     where: {
       username: username.toLowerCase(),
+      AND: [visibleProfileWhere(viewerId)],
     },
     select: {
       id: true,
@@ -964,8 +910,9 @@ export async function getMessagesPageData(userId: string) {
           select: {
             user_id: true,
             users: {
-              include: {
-                profiles: true,
+              select: {
+                ...publicUserSelect,
+                profiles: { select: publicProfileSelect },
               },
             },
           },
@@ -984,6 +931,7 @@ export async function getMessagesPageData(userId: string) {
     }),
     prisma.communities.findMany({
       where: {
+        ...visibleCommunityWhere(userId),
         community_members: {
           some: {
             user_id: userId,
@@ -1045,21 +993,24 @@ export async function getMessagesPageData(userId: string) {
 
 export async function getCommunityChatPageData(userId: string, communitySlug: string) {
   const community = await prisma.communities.findUnique({
-    where: { slug: communitySlug },
+    where: { slug: communitySlug, AND: [visibleCommunityWhere(userId)], community_members: { some: { user_id: userId } } },
     include: {
       users: {
-        include: {
-          profiles: true,
+        select: {
+          ...publicUserSelect,
+          profiles: { select: publicProfileSelect },
         },
       },
       community_chat: {
         include: {
           messages: {
+            where: { users: { is: availableUserWhere(userId) } },
             orderBy: { created_at: "asc" },
             include: {
               users: {
-                include: {
-                  profiles: true,
+                select: {
+                  ...publicUserSelect,
+                  profiles: { select: publicProfileSelect },
                 },
               },
             },
@@ -1126,16 +1077,25 @@ export async function getActivityPageData(userId: string) {
     prisma.notifications.findMany({
       where: {
         user_id: userId,
+        AND: [
+          { OR: [{ actor_id: null }, { users_notifications_actor_idTousers: { is: visibleProfileWhere(userId) } }] },
+          { OR: [{ related_user_id: null }, { users_notifications_related_user_idTousers: { is: visibleProfileWhere(userId) } }] },
+          { OR: [{ related_post_id: null }, { posts: { is: visiblePostWhere(userId) } }] },
+          { OR: [{ related_community_id: null }, { communities: { is: visibleCommunityWhere(userId) } }] },
+          { OR: [{ related_activity_id: null }, { activities: { is: visibleActivityWhere(userId) } }] },
+        ],
       },
       include: {
         users_notifications_actor_idTousers: {
-          include: {
-            profiles: true,
+          select: {
+            ...publicUserSelect,
+            profiles: { select: publicProfileSelect },
           },
         },
         users_notifications_related_user_idTousers: {
-          include: {
-            profiles: true,
+          select: {
+            ...publicUserSelect,
+            profiles: { select: publicProfileSelect },
           },
         },
         posts: {
@@ -1163,27 +1123,30 @@ export async function getActivityPageData(userId: string) {
     }),
     prisma.users.findMany({
       where: {
+        ...visibleProfileWhere(userId),
         id: { not: userId },
-        profiles: {
-          isNot: null,
-        },
+        profiles: { isNot: null },
       },
-      include: {
-        profiles: true,
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
       },
       orderBy: { created_at: "desc" },
       take: 6,
     }),
     prisma.communities.findMany({
+      where: publicCommunityWhere(userId),
       orderBy: { created_at: "desc" },
       take: 4,
     }),
     prisma.activities.findMany({
+      where: visibleActivityWhere(userId),
       orderBy: { created_at: "desc" },
       take: 4,
     }),
     prisma.activities.findMany({
       where: {
+        ...visibleActivityWhere(userId),
         status: {
           not: activity_status.CANCELLED,
         },
@@ -1197,10 +1160,13 @@ export async function getActivityPageData(userId: string) {
         },
       },
       include: {
+        _count: { select: { activity_participants: true } },
         activity_participants: {
+          where: { users: { is: visibleProfileWhere(userId) } },
           include: {
             users: {
-              include: {
+              select: {
+                ...publicUserSelect,
                 profiles: {
                   select: {
                     full_name: true,
@@ -1269,7 +1235,7 @@ export async function getActivityPageData(userId: string) {
           activityId: activity.id,
           activityTitle: activity.title,
           activityStartsAt: activity.start_time,
-          participantCount: activity.activity_participants.length,
+          participantCount: activity._count.activity_participants,
           targets,
         };
       })
@@ -1295,6 +1261,7 @@ export async function getCommunitiesPageData(userId: string) {
     prisma.community_members.findMany({
       where: {
         user_id: userId,
+        communities: { is: visibleCommunityWhere(userId) },
       },
       select: {
         community_id: true,
@@ -1323,7 +1290,7 @@ export async function getCommunitiesPageData(userId: string) {
     }),
     prisma.communities.findMany({
       where: {
-        visibility: community_visibility.PUBLIC,
+        ...publicCommunityWhere(userId),
         owner_id: { not: userId },
         community_members: {
           none: { user_id: userId },
@@ -1383,7 +1350,7 @@ export async function getCommunitiesPageData(userId: string) {
   if (rankedCommunities.length < 4) {
     const additionalCommunities = await prisma.communities.findMany({
       where: {
-        visibility: community_visibility.PUBLIC,
+        ...publicCommunityWhere(userId),
         owner_id: { not: userId },
         community_members: {
           none: { user_id: userId },
@@ -1420,12 +1387,15 @@ export async function getCommunitiesPageData(userId: string) {
 }
 
 export async function getCommunityPageData(userId: string, slug: string) {
+  const upcomingWhere = upcomingActivityWhere(userId, new Date());
+  const postsWhere = visiblePostWhere(userId);
   const community = await prisma.communities.findUnique({
-    where: { slug },
+    where: { slug, AND: [visibleCommunityWhere(userId)] },
     include: {
       users: {
-        include: {
-          profiles: true,
+        select: {
+          ...publicUserSelect,
+          profiles: { select: publicProfileSelect },
         },
       },
       community_interests: {
@@ -1447,22 +1417,19 @@ export async function getCommunityPageData(userId: string, slug: string) {
         },
       },
       community_members: {
+        where: { users: { is: visibleProfileWhere(userId) } },
         include: {
           users: {
-            include: {
-              profiles: true,
+            select: {
+              ...publicUserSelect,
+              profiles: { select: publicProfileSelect },
             },
           },
         },
         orderBy: [{ role: "asc" }, { joined_at: "asc" }],
       },
       activities: {
-        where: {
-          status: "OPEN",
-          start_time: {
-            gte: new Date(),
-          },
-        },
+        where: upcomingWhere,
         include: {
           _count: {
             select: {
@@ -1470,16 +1437,14 @@ export async function getCommunityPageData(userId: string, slug: string) {
             },
           },
         },
-        orderBy: {
-          start_time: "asc",
-        },
+        orderBy: [{ start_time: "asc" }, { id: "asc" }],
         take: 6,
       },
       _count: {
         select: {
           community_members: true,
-          posts: true,
-          activities: true,
+          posts: { where: postsWhere },
+          activities: { where: upcomingWhere },
         },
       },
     },
@@ -1493,10 +1458,8 @@ export async function getCommunityPageData(userId: string, slug: string) {
   const canViewPrivate = community.visibility === community_visibility.PUBLIC || Boolean(viewerMembership) || community.owner_id === userId;
   const posts = canViewPrivate
     ? await prisma.posts.findMany({
-        where: {
-          community_id: community.id,
-        },
-        include: feedPostInclude,
+        where: visiblePostWhere(userId, { community_id: community.id }),
+        include: feedPostInclude(userId),
         orderBy: {
           created_at: "desc",
         },
@@ -1710,8 +1673,9 @@ export async function getExplorePageData(
 
   const currentUser = await prisma.users.findUnique({
     where: { id: userId },
-    include: {
-      profiles: true,
+    select: {
+      ...publicUserSelect,
+      profiles: { select: publicProfileSelect },
       user_interests: { select: { interest_id: true } },
       user_vibe_tags: { select: { vibe_tag_id: true } },
       user_activity_preferences: { select: { category_id: true } },
@@ -1750,17 +1714,18 @@ export async function getExplorePageData(
 
   const [photoPosts, communities, activities, people] = await Promise.all([
     prisma.posts.findMany({
-      where: {
+      where: visiblePostWhere(userId, {
         image_url: { not: null },
         OR: [
           { post_type: { in: ["STANDARD_POST", "COMMUNITY_POST", "ACTIVITY_POST"] } },
           { post_type: "INVITE_POST", invite_visibility: invite_visibility.PUBLIC },
         ],
-      },
+      }),
       include: {
         users: {
-          include: {
-            profiles: true,
+          select: {
+            ...publicUserSelect,
+            profiles: { select: publicProfileSelect },
           },
         },
         communities: true,
@@ -1773,7 +1738,7 @@ export async function getExplorePageData(
     }),
     prisma.communities.findMany({
       where: {
-        visibility: community_visibility.PUBLIC,
+        ...publicCommunityWhere(userId),
       },
       include: {
         _count: {
@@ -1789,15 +1754,14 @@ export async function getExplorePageData(
     }),
     prisma.activities.findMany({
       where: {
-        invite_visibility: invite_visibility.PUBLIC,
-        status: activity_status.OPEN,
-        start_time: { gte: now },
+        ...upcomingActivityWhere(userId, now),
       },
       include: {
         communities: true,
         users: {
-          include: {
-            profiles: true,
+          select: {
+            ...publicUserSelect,
+            profiles: { select: publicProfileSelect },
           },
         },
         activity_categories: true,
@@ -1811,6 +1775,7 @@ export async function getExplorePageData(
     }),
     prisma.users.findMany({
       where: {
+        ...availableUserWhere(userId),
         id: { not: userId },
         profiles: {
           is: {
@@ -1818,8 +1783,9 @@ export async function getExplorePageData(
           },
         },
       },
-      include: {
-        profiles: true,
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
         user_interests: { select: { interest_id: true } },
         user_vibe_tags: { select: { vibe_tag_id: true } },
         user_activity_preferences: { select: { category_id: true } },
@@ -2117,8 +2083,9 @@ export async function getUnifiedChatsData(userId: string) {
                 last_read_at: true,
                 ...(hasDmHiddenState ? { hidden_at: true } : {}),
                 users: {
-                  include: {
-                    profiles: true,
+                  select: {
+                    ...publicUserSelect,
+                    profiles: { select: publicProfileSelect },
                   },
                 },
               },
@@ -2128,8 +2095,9 @@ export async function getUnifiedChatsData(userId: string) {
                 user_id: true,
                 ...(hasDmHiddenState ? { hidden_at: true } : {}),
                 users: {
-                  include: {
-                    profiles: true,
+                  select: {
+                    ...publicUserSelect,
+                    profiles: { select: publicProfileSelect },
                   },
                 },
               },
@@ -2140,8 +2108,9 @@ export async function getUnifiedChatsData(userId: string) {
           },
           include: {
             users: {
-              include: {
-                profiles: true,
+              select: {
+                ...publicUserSelect,
+                profiles: { select: publicProfileSelect },
               },
             },
           },
@@ -2154,6 +2123,7 @@ export async function getUnifiedChatsData(userId: string) {
     }),
     prisma.communities.findMany({
       where: {
+        ...visibleCommunityWhere(userId),
         community_members: {
           some: {
             user_id: userId,
@@ -2167,8 +2137,9 @@ export async function getUnifiedChatsData(userId: string) {
               orderBy: { created_at: "asc" },
               include: {
                 users: {
-                  include: {
-                    profiles: true,
+                  select: {
+                    ...publicUserSelect,
+                    profiles: { select: publicProfileSelect },
                   },
                 },
               },
@@ -2176,8 +2147,9 @@ export async function getUnifiedChatsData(userId: string) {
           },
         },
         users: {
-          include: {
-            profiles: true,
+          select: {
+            ...publicUserSelect,
+            profiles: { select: publicProfileSelect },
           },
         },
         _count: {
@@ -2364,8 +2336,9 @@ async function getDirectMessageInteractionData(userId: string, messages: Array<{
             image_url: true,
             is_deleted: true,
             users: {
-              include: {
-                profiles: true,
+              select: {
+                ...publicUserSelect,
+                profiles: { select: publicProfileSelect },
               },
             },
           },
@@ -2430,8 +2403,9 @@ async function getCommunityMessageInteractionData(userId: string, messages: Arra
             message: true,
             is_deleted: true,
             users: {
-              include: {
-                profiles: true,
+              select: {
+                ...publicUserSelect,
+                profiles: { select: publicProfileSelect },
               },
             },
           },
@@ -2478,8 +2452,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
               last_read_at: true,
               ...(hasDmHiddenState ? { hidden_at: true } : {}),
               users: {
-                include: {
-                  profiles: true,
+                select: {
+                  ...publicUserSelect,
+                  profiles: { select: publicProfileSelect },
                 },
               },
             },
@@ -2489,8 +2464,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
               user_id: true,
               ...(hasDmHiddenState ? { hidden_at: true } : {}),
               users: {
-                include: {
-                  profiles: true,
+                select: {
+                  ...publicUserSelect,
+                  profiles: { select: publicProfileSelect },
                 },
               },
             },
@@ -2499,8 +2475,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
         orderBy: { created_at: "asc" },
         include: {
           users: {
-            include: {
-              profiles: true,
+            select: {
+              ...publicUserSelect,
+              profiles: { select: publicProfileSelect },
             },
           },
         },
@@ -2548,8 +2525,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
                 },
                 include: {
                   users: {
-                    include: {
-                      profiles: true,
+                    select: {
+                      ...publicUserSelect,
+                      profiles: { select: publicProfileSelect },
                     },
                   },
                 },
@@ -2684,7 +2662,7 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
 
   // Try to find as a community chat
   const community = await prisma.communities.findUnique({
-    where: { id: chatId },
+    where: { id: chatId, AND: [visibleCommunityWhere(userId)], community_members: { some: { user_id: userId } } },
     include: {
       community_chat: {
         include: {
@@ -2692,8 +2670,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
             orderBy: { created_at: "asc" },
             include: {
               users: {
-                include: {
-                  profiles: true,
+                select: {
+                  ...publicUserSelect,
+                  profiles: { select: publicProfileSelect },
                 },
               },
             },
@@ -2701,8 +2680,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
         },
       },
       users: {
-        include: {
-          profiles: true,
+        select: {
+          ...publicUserSelect,
+          profiles: { select: publicProfileSelect },
         },
       },
       community_members: {
@@ -2713,8 +2693,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
           role: true,
           joined_at: true,
           users: {
-            include: {
-              profiles: true,
+            select: {
+              ...publicUserSelect,
+              profiles: { select: publicProfileSelect },
             },
           },
         },
@@ -2770,8 +2751,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
               },
               include: {
                 users: {
-                  include: {
-                    profiles: true,
+                  select: {
+                    ...publicUserSelect,
+                    profiles: { select: publicProfileSelect },
                   },
                 },
               },
@@ -2825,8 +2807,9 @@ export async function getUnifiedChatDetails(userId: string, chatId: string) {
     where: { community_id: chatId },
     include: {
       users: {
-        include: {
-          profiles: true,
+        select: {
+          ...publicUserSelect,
+          profiles: { select: publicProfileSelect },
         },
       },
     },

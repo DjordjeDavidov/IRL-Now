@@ -1,0 +1,236 @@
+# Development progress and iteration history
+
+Dates use Europe/Belgrade. Preserve previous entries; append corrections or superseding decisions rather than erasing history.
+
+## Current handoff - 2026-12-25
+
+- **IRL-102 landing follow-up** is implemented locally / Review. The public page now includes sample search, an interactive Belgrade preview, example people/community/plan cards, a registration CTA and a footer. Approved Terms and Privacy Policy destinations are still required for release.
+- Sprint **1**, combined iterations **1.2 and 1.3**, IRL-103 and IRL-104 implemented locally / Review. Supabase Auth cutover remains gated. Landing V2 and the public fictional demo remain available.
+- Branch `main`, HEAD `4135470657204c7b8991348f6b64d83bd0583ec4`. GitHub `DjordjeDavidov/IRL-Now`. Checkout remains at `C:/Users/User/Desktop/SyncUp/SyncUp`.
+- Sprint 0 implementation is retained. Authenticated browser and database verification and private media storage enforcement remain open. IRL-003 reliability is deferred to later QA.
+- Staging needs an isolated Supabase project and migrated database, SMTP, configured providers, recovery operations and approved legal URLs. See [Auth setup](AUTH_SETUP.md).
+- **Next iteration: Onboarding redesign**.
+
+## Sprint 0 handoff ? 2026-12-25
+
+- Sprint **0**, branch `main`, HEAD `4135470657204c7b8991348f6b64d83bd0583ec4` (Dev start fix).
+- GitHub repository is now [DjordjeDavidov/IRL-Now](https://github.com/DjordjeDavidov/IRL-Now), and local origin points there. Local checkout remains at `C:/Users/User/Desktop/SyncUp/SyncUp` because Windows reports the directory is in use. The intended local folder name is `IRL Now`.
+- **IRL-012** documentation and Revision 7 reconciliation are complete locally. Original documentation and Design Logbook history are retained.
+- **IRL-008 P0** is implemented locally and in review. Nine synthetic tests and a typecheck passed again. Authenticated browser validation is blocked pending a verified isolated test database.
+- **IRL-009 P0** is implemented locally and in review. All 15 security tests, typecheck, targeted lint and a build with synthetic configuration passed. Staging validation and copied-cookie logout revocation remain open.
+- **Final Sprint 0 stabilization is implemented locally and in review** for IRL-010, IRL-001, IRL-002 and IRL-011. Twenty-two synthetic tests, typecheck, lint and a build with synthetic configuration passed. Browser/database acceptance and private-media storage enforcement remain open.
+- **Next major phase: Sprint 1 - Landing Page Redesign**, after review. IRL-003 AI search reliability is deferred to later QA.
+
+## Historical baseline — repository audit
+
+Source: preceding read-only audit in this development conversation. No repository documentation existed to retain; the following is a retrospective summary, not a claim that these checks were rerun today.
+
+The application already had Next.js App Router pages, custom authentication, onboarding, profiles, posts, communities, activities, chat, notifications, search and AI-assisted ranking. The audit identified broad user records crossing client boundaries, inconsistent participant counting, an unfiltered count labeled upcoming, differing search visibility rules and an obsolete lint command. Design metadata and assets used SyncUp. These findings are not all fixed by IRL-008; unassigned follow-ups are listed in [Project Plan](PROJECT_PLAN.md).
+
+## IRL-008 / iteration 1 — implemented locally, in review
+
+Recorded retrospectively on **2026-12-25** from the prior implementation report and confirmed by the current source/test files. Base: `main` at `4135470657204c7b8991348f6b64d83bd0583ec4`. No commit or deployment was made.
+
+### Scope and implementation
+
+- Added `lib/user-projections.ts`: explicit Prisma allowlists and purpose-specific client projections for Navbar, settings, onboarding, profile editing, activity viewer and post composer.
+- Replaced broad current-user lookup in `server/auth.ts` and added server-only boundaries in that module, `lib/prisma.ts` and `lib/session.ts`.
+- Restricted user reads across `server/queries.ts`, `server/direct-messages.ts`, `lib/ai/services/ai-search.ts`, `app/api/search/route.ts`, activity/post detail pages and `actions/messages.ts`.
+- Removed the broad public-profile user spread. Updated client callers across home, activity, explore, profiles, communities, chats, onboarding and settings. Removed the unnecessary onboarding email contract in `components/profile-setup-form.tsx`.
+- Narrowed credential reads/writes in `actions/auth.ts`; password verification remains server-side. Password-update errors no longer return raw exception messages.
+- Added `tests/user-data-security.test.cjs` and `npm run test:security` in `package.json`.
+- Preserved IDs, schema, relationships, existing provider/authentication behavior and onboarding destinations. No redesign, migrations or repository rename.
+
+### Validation evidence from the implementation iteration
+
+| Check | Reported result |
+| --- | --- |
+| `npm run test:security` | **9 passed, 0 failed** |
+| `npm run typecheck -- --incremental false` | Passed |
+| `npm run build` | Passed: compilation, TypeScript and static generation |
+| Direct ESLint on security/query implementation and tests | Passed |
+| Broader ESLint | Existing baseline findings below |
+| `git diff --check` | Passed |
+| Authenticated browser / real database integration | **Not performed; outstanding** |
+
+The nine synthetic checks cover:
+
+1. Recursive exclusion of security fields by public/current-user query selections.
+2. Client projections rejecting unexpected fields from overfetched synthetic users, including serialized payload checks.
+3. Null/incomplete profile preservation.
+4. Auth helper identity and safe profile alias preservation.
+5. Login redirects for missing sessions and deleted users.
+6. Login success/failure and home/onboarding destinations without returning credentials.
+7. Registration normalization, session identity and onboarding redirect.
+8. Server-side password-change verification and safe form-status responses.
+9. Source guards for explicit user reads, nested relations, server boundaries and projected account props.
+
+Tests mock Prisma, session and password operations. They do not exercise a real database or real bcrypt integration. No actual credentials or tokens are fixtures.
+
+### Existing tooling blockers and remaining risks
+
+- `npm run lint` invokes removed `next lint`. The direct ESLint CLI is the temporary fallback; the script was not changed in IRL-008.
+- `app/home/page.tsx`: unescaped apostrophe (`react/no-unescaped-entities`).
+- `app/activity/[id]/page.tsx`: `Date.now()` render-purity finding (`react-hooks/purity`). Both errors were independently reproduced against HEAD's pre-change source in IRL-008.
+- Existing image-optimization and unused-disable warnings remain.
+- Browser payload validation, review acceptance and any assessment of previously deployed exposure remain open.
+- Session revocation, suspended-account enforcement, API error consistency, authorization/search visibility and activity-count correctness remain separate work; do not mark them fixed by this task.
+
+### Browser acceptance checklist — pending
+
+- Use disposable synthetic/staging users with complete and incomplete profiles, with authorization for any required database writes. Inspect runtime schema helpers first.
+- Exercise login, registration/onboarding, settings/profile editing, Navbar, post composer, profile/feed, notifications, search and chat.
+- Inspect RSC/client props and JSON responses: no password hashes, account security metadata, credentials or session tokens in user payloads; account email only where intentionally required for the account owner.
+- Confirm behavior and redirects are preserved. Record sanitized results, environments and limitations; never paste real payload secrets.
+- Append review results and acceptance separately from commit/deployment state.
+
+## IRL-012 / iteration 1 — repository documentation workflow
+
+Date: **2026-12-25**. Base: `main` at `4135470657204c7b8991348f6b64d83bd0583ec4`. Scope: documentation only; preserve all prior work.
+
+### Inventory and reconciliation
+
+- Searched the workspace including hidden/ignored project files while excluding dependencies, build output and Git internals; inspected applicable ancestor instruction paths and local Git history for Markdown/text/docs paths. No existing project documentation equivalents were found in the repository. Existing source comments, scripts, migrations and Git history were left intact.
+- Found and read the full [IRL Now — Design Logbook](https://chatgpt.com/space/page_c49ea65b33b08191808cf968a0caf51a), v1.6 (2026-12-23), Page sequence 6. Preserved that Page and its original filename/title, asset references and version history; did not create another UI decision log.
+- Reconciled its approved colors/navigation with legacy repository styling. Preserved tentative statuses: Inter candidate, working brand assets, proposed dimensions/motion and unapproved screen designs.
+- Recorded Supabase Auth as the approved target from the current user request while retaining custom auth as current implementation.
+- Separate Product Backlog/Roadmap was not located through local discovery or bounded accessible Page searches. Asked for its path/link. Exact later ticket IDs, priorities, sprint schedule and acceptance criteria remain pending rather than invented.
+
+### Documents established
+
+- `README.md`: entry point, identity, implementation/target distinction, repository map, commands and documentation links.
+- `AGENTS.md`: mandatory pre-task reading, scope/security rules and progress update after every iteration.
+- `docs/PROJECT_PLAN.md`: sources, decisions, Sprint 0 ledger, reconciliation gaps, sequencing and iteration/acceptance structure.
+- `docs/PROGRESS.md`: this history, IRL-008 evidence and current handoff.
+- `docs/DESIGN_SYSTEM.md`: repository implementation companion to the existing design authority, approved palette and explicit current gaps.
+
+### Validation and outcome
+
+- Documentation review: relative links, required files, decision/status consistency and preservation of existing work checked in this iteration.
+- Preservation check: pre-existing tracked and untracked non-ignored files fingerprinted before writing docs and compared afterwards; no existing file content changed.
+- No application tests/build/lint rerun for this documentation-only change. IRL-008 check results above are carried-forward evidence, not newly executed results.
+- No application functionality, dependency, CSS, schema, migrations or environment changes; no rename, commit, push or deployment. No external Page edited.
+- Status: documentation implemented locally / in review. Full backlog reconciliation remains pending the missing source. Next: incorporate that source and complete IRL-008 browser validation/review before choosing the next numbered security task.
+
+## IRL-012 / iteration 2 ? Revision 7 reconciliation and IRL-008 validation follow-up
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `4135470657204c7b8991348f6b64d83bd0583ec4`. The checkout started with uncommitted IRL-008 and documentation work.
+
+- Read the five repository docs, the full Design Logbook v1.6 and the [supplied Revision 7](../IRL_Now_Product_Backlog_and_Roadmap.md). Updated the existing plan and progress log with the Sprint 0 IDs, priorities, delivery sequence and implementation status. The approved design rules remain in the existing design files.
+- Updated README and AGENTS for the authorized GitHub rename. The GitHub API returned the same repository ID after renaming, and the local origin now points to the new URL. The intended local destination is `C:/Users/User/Desktop/SyncUp/IRL Now`, separate from the existing Desktop brand-assets folder. Both in-workspace rename attempts failed with a Windows file-in-use error. The checkout remains at its original path.
+- IRL-008 verification this iteration: `npm run test:security` passed 9/9 and `npm run typecheck -- --incremental false` passed. Implementation build and targeted lint results are retained as prior evidence.
+- Authenticated browser validation is **blocked**. The configured databases are remote and their test isolation is unverified. No separate test configuration or ready synthetic environment was found, and the Docker engine was unavailable. Chat paths can attempt schema changes if supporting columns or tables are absent. No configured database connection, browser exercise, schema change or production test was performed. Actual browser/RSC/API payload exclusion and end-to-end flows remain unverified.
+- The local patch stays in review. No application implementation, commit, push or deployment occurred. Next task is **IRL-009 ? Session Security**, which has not started. Keep the IRL-008 browser acceptance gate open.
+
+## IRL-009 / iteration 1 - Session Security
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `4135470657204c7b8991348f6b64d83bd0583ec4`. Implemented locally and in review. Existing IRL-008 projections, user IDs and database relationships are retained.
+
+- `lib/session.ts` requires a dedicated 32-byte key encoded as hex. It verifies the signature, version, UUID and expiry before looking up the active account and checking the credential binding. The stored password hash stays server-side. Old-format cookies require a fresh login.
+- `server/auth.ts` filters the page/action user read by active status. Protected APIs share the active-account session check. Chat read and notifications now return JSON 401 for rejected sessions. Internal query and storage modules are server-only and no longer export Server Actions.
+- `actions/auth.ts` uses generic login and registration errors. Missing and suspended accounts follow a synthetic bcrypt comparison at the current work factor. A conditional password write prevents overwriting a concurrent change. A successful change invalidates old cookies and refreshes the current browser session when possible.
+- Logout clears the browser cookie. Revoking a copied cookie at logout needs shared session or revocation state. A PostgreSQL implementation would need a schema change. Revisit this with Supabase Auth. Shared credential throttling remains open. Suspension blocks sessions while the account is suspended. Reinstatement alone does not revoke a still-valid cookie.
+- `npm.cmd run test:security` passed 15/15, including the original nine IRL-008 checks. New checks exercise real cookie signing and verification, mocked account lookup, credential transitions and all six API handlers. `npm.cmd run typecheck -- --incremental false`, targeted ESLint and `git diff --check` passed. Next production build passed with synthetic settings and loopback service endpoints.
+- Authenticated browser and database validation remain pending a verified isolated environment. No production testing, migration, provider change, commit, push or deployment. For rollout review, provision the dedicated key consistently and account for existing users needing to sign in again.
+- Next task is **IRL-010 - Search/participation authorization and data minimization**. It has not started.
+
+## Sprint 0 final core stabilization / iteration 1 - IRL-010, IRL-001, IRL-002 and IRL-011
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `4135470657204c7b8991348f6b64d83bd0583ec4`. Changes are local and in review. Existing IRL-008/009 session and projection protections are retained.
+
+- IRL-010: `server/content-access.ts` centralizes account status, bilateral blocks, private-profile audience, community membership and activity invite predicates. Existing followers/friends means a follow in either direction. A private activity inside a community must pass both audience gates. Private communities cannot be self-joined. Feed, Discover, activity and post detail, profile, community, notifications and search reads use scoped filters. Post interactions, community entry points, feedback and activity participation use server-side checks.
+- AI search sends public eligible candidates and the submitted query. Viewer profile/preferences, inferred compatibility and raw post previews were removed from its provider payload. App-side match calculations remain available. Search failures use generic responses. IRL-003 model reliability is deferred to later QA.
+- IRL-001: organizer and guests are counted from confirmed participant rows. `server/activity-participation.ts` serializes joins and leaves with a PostgreSQL activity row lock in a Read Committed transaction and retains composite uniqueness. Capacity, duplicate detection and status updates run inside the transaction. No schema change.
+- IRL-002: `server/queries.ts` gives the community total and six-entry chronological preview the same visible, future OPEN/FULL predicate. Changes to a plan revalidate community and discovery surfaces. Full activities stay visible with joining disabled.
+- IRL-011: `npm run lint` now invokes ESLint using the existing flat config. Fixed small JSX, event timing and state update findings. Extended the existing Node test script with synthetic policy, count/preview, participation, AI payload and error regressions.
+
+Validation: `npm.cmd run test:security` passed **22/22** (15 prior, 7 new). `npm.cmd run typecheck -- --incremental false`, `npm.cmd run lint` (0 errors, 8 warnings), Next production build with synthetic keys and loopback service endpoints, and `git diff --check` passed.
+
+Blocked validation: a verified isolated PostgreSQL/browser environment was unavailable. The concurrency fixture simulates the locking contract. Verify actual PostgreSQL contention, browser behavior, migrated production data assumptions and any stale legacy FULL statuses separately. App access checks withhold restricted media URLs, but already issued URLs for public Supabase buckets require an approved private-bucket/signed-delivery change for object-level access control. No production data was used.
+
+No migrations, provider changes, commit, push or deployment. Next major phase is **Sprint 1 - Landing Page Redesign** after this iteration is reviewed.
+
+## Sprint 1 / iteration 1.1 - IRL-102 Landing Page Redesign and Brand Foundation
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `4135470657204c7b8991348f6b64d83bd0583ec4`. Implemented locally and in review. This iteration follows the user-provided Landing V2 board and Design Logbook v1.6. Existing Sprint 0 work remains in the checkout.
+
+- `app/page.tsx` delivers the two-column desktop landing, stacked tablet layout and distinct iris mobile welcome. It retains the authenticated redirect to `/home` and links to existing `/register` and `/login` routes.
+- `app/demo/page.tsx` is public and read-only, with six fictional plans and category filters using query parameters. It opens independently of account data. The homepage preview shows illustrative cards and has no participation actions.
+- `components/landing/` contains the reusable public header, showcase, category data and CSS tokens. Public pages honor the system color scheme, include focus and pressed states, and respect reduced motion. Authenticated styling remains on the legacy foundation.
+- `public/brand/` contains the user-provided Wordmark 01, Favicon 01 (SVG/ICO) and App Icon 05 (Apple touch icon). `public/brand/fonts/` contains [Inter 4.1](https://github.com/rsms/inter/tree/v4.1) and its license. `public/landing/` contains six WebP photos, two fictional WebP portraits and the illustrative vector map.
+
+### Validation
+
+- `npm.cmd run test:security` passed **22/22**. Typecheck passed. `npm.cmd run lint` passed with **0 errors and 8 existing warnings**. The production build passed with synthetic service configuration. `git diff --check` passed.
+- Local headless Chrome checked 375, 390, 768, 1024 and 1440 CSS px, including expected hero ordering, route links, visible image loading and no horizontal overflow. Dark palette and visible keyboard focus were verified at 390 and 1440. The demo's default list and category filter work. Existing login/register routes and the supplied brand icons returned HTTP 200.
+- Review captures are in [docs/review/irl-102](review/irl-102). [Desktop](review/irl-102/desktop-1440.png), [tablet](review/irl-102/tablet-768.png), [mobile](review/irl-102/mobile-390.png), [desktop dark](review/irl-102/desktop-dark-1440.png).
+- Authenticated browser validation remains pending an isolated database. Mobile results are Chrome viewport emulation. The preview map and photos show illustrative content. No real account data, migrations, pushes or deployments were involved.
+
+Next iteration is **Supabase Auth migration**, separately scoped.
+
+### Photo asset provenance
+
+The built-in ImageGen tool produced the following source images. They were resized and encoded to WebP for the public landing/demo. The two portrait panels were cropped to separate avatar files. The reference and supplied brand assets were preserved.
+
+- **gaming** Use case: photorealistic-natural. Asset type: IRL Now landing photo for a responsive activity tile and illustrative demo. Over-the-shoulder candid shot of a young adult in headphones seated at a competitive gaming cafe PC, rich violet monitor light, dark modern room, three-quarter view. Screen graphics abstract no UI text. Wide composition, figure on the left and screens to the right. High-quality authentic editorial photograph, realistic skin and textures, landscape 3:2. Edge-to-edge photo only, no captions, typography, logos, borders, frames, watermarks, UI or graphic overlays.
+- **movies** Use case: photorealistic-natural. Asset type: IRL Now landing photo for a responsive activity tile and illustrative demo. View from the back of a small independent cinema filled with seating and a few out-of-focus silhouettes, deep red velvet seats and red curtains illuminated at front, an intimate film night. Framed as editorial lifestyle photo, no readable screen. High-quality authentic editorial photograph, realistic skin and textures, landscape 3:2. Edge-to-edge photo only, no captions, typography, logos, borders, frames, watermarks, UI or graphic overlays.
+- **basketball** Use case: photorealistic-natural. Asset type: IRL Now landing photo for a responsive activity tile and illustrative demo. Three young adult friends playing pickup basketball beneath an outdoor hoop on a tree-lined city court at golden hour, dynamic candid mid-game, warm light, hoop in upper center. Urban recreational courts. High-quality authentic editorial photograph, realistic skin and textures, landscape 3:2. Edge-to-edge photo only, no captions, typography, logos, borders, frames, watermarks, UI or graphic overlays.
+- **karting** Use case: photorealistic-natural. Asset type: IRL Now landing photo for a responsive activity tile and illustrative demo. A helmeted go-kart driver in black track gear leaning into the turn of an indoor karting track, low camera, warm amber overhead lights, helmet and kart clear in the center. High-quality authentic editorial photograph, realistic skin and textures, landscape 3:2. Edge-to-edge photo only, no captions, typography, logos, borders, frames, watermarks, UI or graphic overlays.
+- **music** Use case: photorealistic-natural. Asset type: IRL Now landing photo for a responsive activity tile and illustrative demo. Crowd at a small indoor live music show with vivid violet spotlights cutting through theatrical haze, dark silhouettes at the bottom, no recognizable performers or signs. High-quality authentic editorial photograph, realistic skin and textures, landscape 3:2. Edge-to-edge photo only, no captions, typography, logos, borders, frames, watermarks, UI or graphic overlays.
+- **food** Use case: photorealistic-natural. Asset type: IRL Now landing photo for a responsive activity tile and illustrative demo. Close view across a table of friends sharing steaming noodles, chopsticks over ceramic bowls, amber restaurant light, candid hands and warm texture, no signage. High-quality authentic editorial photograph, realistic skin and textures, landscape 3:2. Edge-to-edge photo only, no captions, typography, logos, borders, frames, watermarks, UI or graphic overlays.
+- **portraits** Use case: photorealistic-natural. Asset type: IRL Now landing photo for small circular profile previews. A compact two-panel contact sheet of two distinct fictional adult friends photographed separately in warm outdoor light, first panel young man with curly brown hair viewed in three-quarter profile, second panel young woman with dark hair smiling softly. Exactly two equal-width panels side by side, centered heads at same height and clear vertical seam, no dividers, no whitespace. High-quality authentic editorial photograph, realistic skin and textures, landscape 3:2. Edge-to-edge photo only, no captions, typography, logos, borders, frames, watermarks, UI or graphic overlays.
+
+## Sprint 1 / iterations 1.2 and 1.3 - IRL-103 Supabase Auth and IRL-104 Login/Register
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `4135470657204c7b8991348f6b64d83bd0583ec4`. Existing Sprint 0 and IRL-102 work was preserved. Status is implemented locally / Review. Cutover has not occurred.
+
+- `app/login/`, `app/register/` and `components/auth/` share the approved responsive Electric Iris layout, wordmark, fictional map artwork, Inter and semantic light/dark tokens. `/forgot-password`, `/check-email`, `/reset-password` and `/auth/link` use the same shell. Registration collects email and password. Existing onboarding collects profile data. Supabase provider buttons use official assets, a pending state and environment gates.
+- `actions/supabase-auth.ts`, `lib/auth/`, `lib/session.ts`, `proxy.ts` and the auth route handlers implement provider email/password, verification, recovery, SSR cookie refresh, server-side verification, OAuth callback and logout paths. Legacy sign-in remains the default. Supabase mode requires explicit configuration and does not accept legacy session cookies. The existing authorization layer receives the original app user UUID and checks active status. Supabase mode also makes the provider-managed email read-only in Settings.
+- `prisma/schema.prisma` and `prisma/migrations/20261225000100_add_supabase_identity/migration.sql` prepare a unique nullable provider UUID and optional password-change token cutoff. Existing profiles and relationships keep their application user IDs. Legacy account claims require a confirmed provider identity and the legacy password with an atomic credential check. No hash import or email-only claim was implemented. The cutover runbook documents support-assisted recovery for lost legacy passwords, email aliases, revocation failure modes and rollback.
+- `tests/user-data-security.test.cjs` passed **33/33** via `npm.cmd run test:security` (22 existing and 11 new synthetic checks). `npm.cmd run typecheck -- --incremental false`, `npm.cmd run lint` (0 errors, 8 existing warnings), production build with synthetic loopback service configuration and `git diff --check` passed. `prisma validate` and isolated `prisma generate` passed. Regeneration in the checkout's usual output hit a file lock on the Windows query engine. Refresh the standard generated client when the engine is released, before database-backed review.
+- Headless Chrome verified both pages at **375, 390, 768, 1024 and 1440 px**, with dark checks at 390 and 1440 px. Checked layout, navigation, focus, password reveal, autocomplete, password validation, recovery page states, sanitized auth error redirects and public landing/demo availability. An isolated HTTP check confirmed the unconfigured provider controls are disabled and a malformed session cookie is redirected from Home and Settings. Review images are in [docs/review/irl-103-104](review/irl-103-104/). The screenshots show provider controls with synthetic flags for visual review only.
+- **Blocked for staging**: Apply and verify the proposed migration on a separate database. Exercise real email delivery/verification/recovery, Google and Apple round trips, session refresh and revocation, legacy claims and protected data behavior against that environment. Google and Apple setup were not verified. An approved support recovery process and real Terms of Service and Privacy Policy URLs are needed before release. See [Auth setup](AUTH_SETUP.md) for the provider checklist and cutover/rollback gates.
+
+No migrations, production access, commit, push or deployment. Next iteration is **Onboarding redesign**.
+
+## IRL-102 / iteration 2 - Landing follow-up
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `4135470657204c7b8991348f6b64d83bd0583ec4`. Implemented locally / Review. This work uses the three responsive boards and combined light/dark board supplied in the follow-up request.
+
+- `app/page.tsx` appends the sections after the original hero and category strip. `components/landing/landing-extension.tsx` and its CSS module provide the three section layouts, Iris registration banner and footer, using the existing wordmark and public Inter/type and color foundations.
+- `landing-search-preview.tsx` presents the sushi and karaoke example, three selectable queries, editable local keyword search, an empty state and expandable fictional records. Explore Discover links to the existing protected `/explore` route.
+- `landing-map-preview.tsx`, `preview-data.ts` and `public/landing/belgrade-preview.svg` provide a schematic map with a fixed example calendar, interactive category and date filters, photo pins, filtered moment clusters, zoom/reset and an illustrative heat overlay. All data and map rendering are local. The production Discover map and live AI integration are outside this iteration.
+- The banner links to `/register` and the footer links to `/demo`. Terms and Privacy are displayed as pending when their existing configuration keys, `IRL_TERMS_URL` and `IRL_PRIVACY_URL`, have no valid destinations. Approved legal documents remain a release blocker.
+
+Validation used synthetic service configuration and CSS viewport emulation. Browser captures are in [review/irl-102-follow-up](review/irl-102-follow-up/). The browser check covered light and dark at 375, 390, 768, 1024 and 1440 CSS px. It verified section order, responsive card placement, visible images, navigation and the absence of horizontal overflow. Interaction checks exercised keyboard query submission, suggestions, result disclosures, map markers and clusters, categories and dates, zoom/reset, and heat toggle. The request log for the landing preview showed no external or application API calls.
+
+Commands: `npm.cmd run test:security` passed **33/33**. `npm.cmd run typecheck -- --incremental false`, `npm.cmd run lint` (0 errors and 8 existing warnings), `npm.cmd run build`, and `git diff --check` passed. Existing uncommitted authentication work was retained. No migration or deployment.
+
+### Photo asset provenance
+
+Both photos were created using built-in ImageGen and encoded locally as 900 × 600 WebP files. Other photos and Mina's portrait are reused from IRL-102.
+
+- [Sushi cover and map thumbnail](../public/landing/sushi.webp). Prompt: “Use case: photorealistic-natural. Asset type: responsive IRL Now fictional Sushi and karaoke sample activity cover and small map thumbnail. Generate one original editorial food photograph, landscape 3:2. Close-up of chopsticks lifting a salmon and avocado maki roll from a dark ceramic plate with several vibrant salmon and avocado rolls beside it, small warm urban sushi bar in soft focus, warm amber indoor lighting, rich natural texture in the rice and salmon. Keep the sushi and lifted roll clustered near the middle so they read in round and wide crops. Visually rich, photographic, plausible food styling. No writing, logos, text, people, watermarks, borders or graphic overlays.”
+- [Luka cover](../public/landing/luka.webp). Prompt: “Use case: photorealistic-natural. Asset type: wide IRL Now search result cover photo for Luka, a wholly fictional adult person. One candid editorial lifestyle portrait of a smiling young adult man with loose dark brown curls and dark hoodie, laughing lightly and looking toward someone off-camera. Upper body in frame from mid-chest upward, photographed from straight at eye level from a few feet away, realistic natural skin and warm expression. Outdoor contemporary Belgrade café terrace softly blurred in neutral late afternoon light, photographic detail. Landscape 3:2, with the face at center-right and enough room all around it for crops at 2:1 and 1.4:1 without losing face or hair. Balanced authentic lighting. No writing, logos, watermarks, decorative graphics, borders, or additional visible people.”
+
+Next iteration is **Onboarding redesign**.
+
+## Future iteration entry template
+
+Append new entries above this template; keep earlier records intact.
+
+```markdown
+## IRL-XXX / iteration N — short outcome
+
+Date and timezone:
+Branch / base commit / initial working-tree state:
+Objective and authorized scope:
+Sources read and decisions (approved / proposed / unknown):
+Changed paths and behavior:
+Checks run (exact commands, results, limitations):
+Checks not run and why:
+Existing blockers versus new issues:
+Preservation / final diff check:
+Status (local, review, acceptance, commit and deployment separately):
+Next action and unresolved dependencies:
+```

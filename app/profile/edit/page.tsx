@@ -1,3 +1,4 @@
+import { toNavbarUser, toEditProfileUser } from "@/lib/user-projections";
 import { editProfileAction } from "@/actions/profile";
 import { logoutAction } from "@/actions/feed";
 import { MobileNav } from "@/components/mobile-nav";
@@ -11,9 +12,9 @@ export default async function EditProfilePage() {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
         <div className="py-8">
-          <EditProfileForm action={editProfileAction} user={currentUser} />
+          <EditProfileForm action={editProfileAction} user={toEditProfileUser(currentUser)} />
         </div>
         <MobileNav />
       </div>

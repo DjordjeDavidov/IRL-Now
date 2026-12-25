@@ -234,7 +234,6 @@ function UploadDropzone({
 }
 
 export function CreatePostCard({ action, currentUser, forcedCommunity = null }: Props) {
-  const [state, formAction] = useActionState(action, initialState);
   const [postType, setPostType] = useState<"standard_post" | "alert_post" | "invite_post" | "poll_post" | "activity_post">("standard_post");
   const [titleValue, setTitleValue] = useState("");
   const [contentValue, setContentValue] = useState("");
@@ -289,11 +288,7 @@ export function CreatePostCard({ action, currentUser, forcedCommunity = null }: 
     };
   }, [createMenuOpen]);
 
-  useEffect(() => {
-    if (!state.success) {
-      return;
-    }
-
+  function resetComposer() {
     setTitleValue("");
     setContentValue("");
     setStartsAtValue("");
@@ -315,7 +310,13 @@ export function CreatePostCard({ action, currentUser, forcedCommunity = null }: 
     }
 
     formRef.current?.reset();
-  }, [forcedCommunity, state.success]);
+  }
+
+  const [state, formAction] = useActionState(async (previous: FormState, data: FormData) => {
+    const result = await action(previous, data);
+    if (result.success) resetComposer();
+    return result;
+  }, initialState);
 
   function markFieldTouched(field: string) {
     setTouchedFields((current) => (current[field] ? current : { ...current, [field]: true }));

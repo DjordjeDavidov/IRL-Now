@@ -33,6 +33,7 @@ type UserShape = {
 };
 
 type Props = {
+  emailManaged?: boolean;
   action: (state: FormState, formData: FormData) => Promise<FormState>;
   user: UserShape;
   languages: Option[];
@@ -188,23 +189,16 @@ function inputClassName() {
   return "w-full rounded-xl border border-[var(--border)] bg-[#0d1528] px-4 py-3 text-sm text-slate-50 outline-none transition placeholder:text-slate-500 focus:border-indigo-400";
 }
 
-export function SettingsForm({ action, user, languages, interests, vibeTags, activityCategories }: Props) {
+export function SettingsForm({ action, user, languages, interests, vibeTags, activityCategories, emailManaged = false }: Props) {
   const [state, formAction] = useActionState(action, initialState);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(user.profile?.avatar_url ?? null);
   const [bannerPreview, setBannerPreview] = useState<string | null>(user.profile?.cover_url ?? null);
-  const [showSuccess, setShowSuccess] = useState(false);
   const [activeTab, setActiveTab] = useState<PreferenceTab>("languages");
   const initialName = useMemo(() => splitFullName(user.profile?.full_name), [user.profile?.full_name]);
   const [firstName, setFirstName] = useState(initialName.firstName);
   const [lastName, setLastName] = useState(initialName.lastName);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (state.success) {
-      setShowSuccess(true);
-    }
-  }, [state.success]);
 
   useEffect(() => {
     return () => {
@@ -268,7 +262,7 @@ export function SettingsForm({ action, user, languages, interests, vibeTags, act
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          {showSuccess && state.message ? <p className="text-sm text-emerald-300">{state.message}</p> : null}
+          {state.success && state.message ? <p className="text-sm text-emerald-300">{state.message}</p> : null}
           <SubmitButton />
         </div>
       </div>
@@ -331,11 +325,13 @@ export function SettingsForm({ action, user, languages, interests, vibeTags, act
               <input
                 className={inputClassName()}
                 defaultValue={user.email}
+                readOnly={emailManaged}
                 id="email"
                 name="email"
                 placeholder="you@example.com"
                 type="email"
               />
+              {emailManaged && <p className="mt-2 text-xs text-slate-400">Your email is managed by your sign-in account.</p>}
               {renderFieldError("email")}
             </div>
           </div>

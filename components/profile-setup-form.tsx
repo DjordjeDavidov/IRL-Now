@@ -15,7 +15,6 @@ type Option = {
 
 type UserShape = {
   id: string;
-  email: string;
   username: string;
   profile: {
     full_name: string;

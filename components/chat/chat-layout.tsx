@@ -169,7 +169,7 @@ export function ChatLayout({
             ) : (
               <div className="flex-shrink-0 border-t border-white/8 px-6 py-6">
                 <div className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] p-6 text-center">
-                  <p className="text-sm font-semibold text-white">You don't have access to this chat</p>
+                  <p className="text-sm font-semibold text-white">You don&apos;t have access to this chat</p>
                   <p className="mt-2 text-xs text-slate-500">{composerPlaceholder ?? "Join the community to send messages"}</p>
                 </div>
               </div>

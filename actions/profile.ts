@@ -1,5 +1,6 @@
 "use server";
 
+import { isSupabaseAuthEnabled } from "@/lib/auth/config";
 import { Prisma, profile_visibility, social_mode } from "@/lib/prisma-generated";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -223,7 +224,7 @@ export async function updateSettingsAction(_: FormState, formData: FormData): Pr
   const parsed = settingsSchema.safeParse({
     full_name: formData.get("full_name"),
     username: formData.get("username"),
-    email: formData.get("email"),
+    email: isSupabaseAuthEnabled() ? currentUser.email : formData.get("email"),
     bio: formData.get("bio") || "",
     city: formData.get("city") || "",
     country: formData.get("country") || "",
@@ -295,7 +296,7 @@ export async function updateSettingsAction(_: FormState, formData: FormData): Pr
         where: { id: currentUser.id },
         data: {
           username: parsed.data.username.toLowerCase(),
-          email: parsed.data.email.toLowerCase(),
+          ...(!isSupabaseAuthEnabled() ? { email: parsed.data.email.toLowerCase() } : {}),
         },
       });
 

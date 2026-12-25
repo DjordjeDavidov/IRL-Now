@@ -1,3 +1,4 @@
+import { toNavbarUser } from "@/lib/user-projections";
 import { logoutAction } from "@/actions/feed";
 import { ExploreGrid } from "@/components/explore/explore-grid";
 import { MobileNav } from "@/components/mobile-nav";
@@ -26,7 +27,7 @@ export default async function ExplorePage({
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar logoutAction={logoutAction} user={currentUser} />
+        <Navbar logoutAction={logoutAction} user={toNavbarUser(currentUser)} />
         <main className="py-8">
           <ExploreGrid data={data} />
         </main>

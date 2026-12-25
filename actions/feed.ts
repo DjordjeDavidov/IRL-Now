@@ -9,11 +9,17 @@ import { commentSchema, FormState, fromZodError, postSchema } from "@/lib/valida
 import { getImageUploadError } from "@/lib/image-upload";
 import { invite_visibility } from "@/lib/prisma-generated";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { changeActivityParticipation } from "@/server/activity-participation";
+import { visibleCommunityWhere, visiblePostWhere } from "@/server/content-access";
 import { uploadImage } from "@/server/storage";
 
 function refreshPostSurfaces() {
   revalidatePath("/home");
   revalidatePath("/profile");
+  revalidatePath("/explore");
+  revalidatePath("/communities/[slug]", "page");
+  revalidatePath("/explore");
+  revalidatePath("/communities/[slug]", "page");
   revalidatePath("/profile/[username]", "page");
 }
 
@@ -24,8 +30,8 @@ function refreshActivitySurfaces(activityId: string) {
 }
 
 async function getOwnedPostOrThrow(postId: string, userId: string) {
-  const post = await prisma.posts.findUnique({
-    where: { id: postId },
+  const post = await prisma.posts.findFirst({
+    where: visiblePostWhere(userId, { id: postId, author_id: userId }),
     include: {
       activities: true,
     },
@@ -99,7 +105,7 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
 
     if (parsed.data.communityId) {
       targetCommunity = await prisma.communities.findUnique({
-        where: { id: parsed.data.communityId },
+        where: { id: parsed.data.communityId, AND: [visibleCommunityWhere(currentUser.id)] },
         select: {
           id: true,
           slug: true,
@@ -142,33 +148,30 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
       });
     }
 
-    let activityId = parsed.data.activityId || undefined;
+    let activityId: string | undefined;
 
     if (parsed.data.postType === "invite_post" || parsed.data.postType === "activity_post") {
+      activityId = parsed.data.activityId || undefined;
       if (activityId) {
         const existingActivity = await prisma.activities.findUnique({
           where: { id: activityId },
         });
 
-        if (!existingActivity || existingActivity.creator_id !== currentUser.id) {
+        if (!existingActivity || existingActivity.creator_id !== currentUser.id ||
+            existingActivity.community_id !== (targetCommunity?.id ?? null)) {
           return {
-            message: "You can only attach activities you created.",
+            message: "You can only attach activities you created for this audience.",
             success: false,
           };
         }
 
-        if (parsed.data.postType === "invite_post") {
-          await prisma.activities.update({
-            where: { id: activityId },
-            data: {
-              invite_visibility: inviteVisibility,
-            },
-          });
+        if (existingActivity.invite_visibility !== (parsed.data.postType === "invite_post" ? inviteVisibility : "PUBLIC")) {
+          return { message: "The post audience must match the existing activity.", success: false };
         }
       } else {
         const startsAt = parsed.data.startsAt ? new Date(parsed.data.startsAt) : null;
 
-        if (!startsAt) {
+        if (!startsAt || !Number.isFinite(startsAt.getTime())) {
           return {
             message: "Invite and activity posts need a valid date and time.",
             success: false,
@@ -252,9 +255,9 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
     if (targetCommunity?.slug) {
       revalidatePath(`/communities/${targetCommunity.slug}`);
     }
-  } catch (error) {
+  } catch {
     return {
-      message: error instanceof Error ? error.message : "Could not create your post.",
+      message: "Could not create your post.",
       success: false,
     };
   }
@@ -269,6 +272,10 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
 export async function toggleLikeAction(formData: FormData) {
   const currentUser = await getCurrentUserOrRedirect();
   const postId = String(formData.get("postId"));
+
+  if (!await prisma.posts.findFirst({
+    where: visiblePostWhere(currentUser.id, { id: postId }), select: { id: true },
+  })) return;
 
   const existing = await prisma.post_likes.findUnique({
     where: {
@@ -303,6 +310,10 @@ export async function toggleLikeAction(formData: FormData) {
 export async function toggleSaveAction(formData: FormData) {
   const currentUser = await getCurrentUserOrRedirect();
   const postId = String(formData.get("postId"));
+
+  if (!await prisma.posts.findFirst({
+    where: visiblePostWhere(currentUser.id, { id: postId }), select: { id: true },
+  })) return;
 
   const existing = await prisma.post_saves.findUnique({
     where: {
@@ -353,8 +364,8 @@ export async function createCommentAction(
     };
   }
 
-  const post = await prisma.posts.findUnique({
-    where: { id: parsed.data.postId },
+  const post = await prisma.posts.findFirst({
+    where: visiblePostWhere(currentUser.id, { id: parsed.data.postId }),
     select: { id: true },
   });
 
@@ -392,8 +403,8 @@ export async function voteOnPollAction(
   const currentUser = await getCurrentUserOrRedirect();
   const postId = String(formData.get("postId"));
   const optionId = String(formData.get("optionId"));
-  const post = await prisma.posts.findUnique({
-    where: { id: postId },
+  const post = await prisma.posts.findFirst({
+    where: visiblePostWhere(currentUser.id, { id: postId }),
     include: {
       poll_options: {
         select: {
@@ -463,93 +474,9 @@ export async function joinActivityPostAction(
 ): Promise<InteractionState> {
   const currentUser = await getCurrentUserOrRedirect();
   const activityId = String(formData.get("activityId"));
-
-  const activity = await prisma.activities.findUnique({
-    where: { id: activityId },
-    include: {
-      activity_participants: {
-        select: {
-          user_id: true,
-        },
-      },
-    },
-  });
-
-  if (!activity) {
-    return {
-      status: "error",
-      message: "This plan is no longer available.",
-    };
-  }
-
-  if (activity.status === "CANCELLED") {
-    return {
-      status: "error",
-      message: "This plan was cancelled.",
-    };
-  }
-
-  if (activity.status === "COMPLETED" || activity.start_time.getTime() < Date.now()) {
-    return {
-      status: "error",
-      message: "This plan is already closed.",
-    };
-  }
-
-  const alreadyJoined =
-    activity.creator_id === currentUser.id ||
-    activity.activity_participants.some((participant) => participant.user_id === currentUser.id);
-
-  if (alreadyJoined) {
-    return {
-      status: "error",
-      message: "You already joined this plan.",
-    };
-  }
-
-  const joinedCount = activity.activity_participants.length + 1;
-
-  if (activity.max_participants !== null && joinedCount >= activity.max_participants) {
-    await prisma.activities.update({
-      where: { id: activity.id },
-      data: {
-        status: "FULL",
-      },
-    });
-
-    refreshPostSurfaces();
-
-    return {
-      status: "error",
-      message: "This plan is already full.",
-    };
-  }
-
-  const willBeFull =
-    activity.max_participants !== null && joinedCount + 1 >= activity.max_participants;
-
-  await prisma.activity_participants.create({
-    data: {
-      activity_id: activity.id,
-      user_id: currentUser.id,
-    },
-  });
-
-  if (willBeFull) {
-    await prisma.activities.update({
-      where: { id: activity.id },
-      data: {
-        status: "FULL",
-      },
-    });
-  }
-
-  refreshActivitySurfaces(activity.id);
-
-  return {
-    status: "success",
-    message: "You joined the plan.",
-  };
+  const result = await changeActivityParticipation(currentUser.id, activityId, "join");
+  if (result.status === "success") refreshActivitySurfaces(activityId);
+  return result;
 }
 
 export async function leaveActivityPostAction(
@@ -558,65 +485,9 @@ export async function leaveActivityPostAction(
 ): Promise<InteractionState> {
   const currentUser = await getCurrentUserOrRedirect();
   const activityId = String(formData.get("activityId"));
-
-  const activity = await prisma.activities.findUnique({
-    where: { id: activityId },
-    include: {
-      activity_participants: {
-        select: {
-          user_id: true,
-        },
-      },
-    },
-  });
-
-  if (!activity) {
-    return {
-      status: "error",
-      message: "This plan is no longer available.",
-    };
-  }
-
-  if (activity.creator_id === currentUser.id) {
-    return {
-      status: "error",
-      message: "Creators cannot leave their own plan.",
-    };
-  }
-
-  const isParticipant = activity.activity_participants.some((participant) => participant.user_id === currentUser.id);
-
-  if (!isParticipant) {
-    return {
-      status: "error",
-      message: "You have not joined this plan.",
-    };
-  }
-
-  await prisma.activity_participants.delete({
-    where: {
-      activity_id_user_id: {
-        activity_id: activity.id,
-        user_id: currentUser.id,
-      },
-    },
-  });
-
-  if (activity.status === "FULL") {
-    await prisma.activities.update({
-      where: { id: activity.id },
-      data: {
-        status: "OPEN",
-      },
-    });
-  }
-
-  refreshActivitySurfaces(activity.id);
-
-  return {
-    status: "success",
-    message: "You left the plan.",
-  };
+  const result = await changeActivityParticipation(currentUser.id, activityId, "leave");
+  if (result.status === "success") refreshActivitySurfaces(activityId);
+  return result;
 }
 
 export async function cancelActivityPostAction(
@@ -627,7 +498,7 @@ export async function cancelActivityPostAction(
   const postId = String(formData.get("postId"));
   const post = await getOwnedPostOrThrow(postId, currentUser.id);
 
-  if (!post.activity_id) {
+  if (!post.activity_id || post.activities?.creator_id !== currentUser.id) {
     return {
       status: "error",
       message: "This post is not linked to a joinable plan.",
@@ -641,7 +512,7 @@ export async function cancelActivityPostAction(
     },
   });
 
-  refreshPostSurfaces();
+  refreshActivitySurfaces(post.activity_id);
 
   return {
     status: "success",
@@ -661,7 +532,7 @@ export async function deleteOwnPostAction(
     where: { id: post.id },
   });
 
-  if (post.activity_id) {
+  if (post.activity_id && post.activities?.creator_id === currentUser.id) {
     await prisma.activities.delete({
       where: { id: post.activity_id },
     }).catch(() => null);
@@ -688,14 +559,14 @@ export async function updateActivityPostAction(
   const startsAt = startsAtValue ? new Date(startsAtValue) : null;
   const post = await getOwnedPostOrThrow(postId, currentUser.id);
 
-  if (!post.activity_id) {
+  if (!post.activity_id || post.activities?.creator_id !== currentUser.id) {
     return {
       status: "error",
       message: "Only invite and activity posts can be edited here.",
     };
   }
 
-  if (!title || !content || !startsAt) {
+  if (!title || !content || !startsAt || !Number.isFinite(startsAt.getTime())) {
     return {
       status: "error",
       message: "Title, description, and date/time are required.",

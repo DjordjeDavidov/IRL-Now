@@ -1,3 +1,4 @@
+import { toNavbarUser, toPostComposerUser } from "@/lib/user-projections";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarDays, MessageCircleMore, Pencil, Settings2, Sparkles, Users } from "lucide-react";
@@ -135,7 +136,7 @@ export default async function CommunityPage({ params }: PageProps) {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
 
         <div className="mt-8 space-y-8">
           <Link href="/communities" className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-200 transition-all duration-200 hover:text-indigo-100">
@@ -267,7 +268,7 @@ export default async function CommunityPage({ params }: PageProps) {
 
               {isMember ? (
                 <section className="animate-feed-in" id="community-composer">
-                  <CreatePostCard action={createPostAction} currentUser={currentUser} forcedCommunity={{ id: community.id, name: community.name, slug: community.slug }} />
+                  <CreatePostCard action={createPostAction} currentUser={toPostComposerUser(currentUser)} forcedCommunity={{ id: community.id, name: community.name, slug: community.slug }} />
                 </section>
               ) : null}
 

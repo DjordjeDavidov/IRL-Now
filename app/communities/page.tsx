@@ -1,3 +1,4 @@
+import { toNavbarUser } from "@/lib/user-projections";
 import { logoutAction } from "@/actions/feed";
 import { CommunitiesOverview } from "@/components/communities/communities-overview";
 import { MobileNav } from "@/components/mobile-nav";
@@ -12,7 +13,7 @@ export default async function CommunitiesPage() {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
         <div className="py-8">
           <CommunitiesOverview
             discoverCommunities={data.discoverCommunities}

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { visibleActivityWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
 import {
   getMeetupFeedbackDelegate,
@@ -118,8 +119,8 @@ export async function submitMeetupFeedbackAction(formData: FormData): Promise<Me
     return { ok: false, message: "Invalid feedback selection." };
   }
 
-  const activity = await prisma.activities.findUnique({
-    where: { id: activityId },
+  const activity = await prisma.activities.findFirst({
+    where: { id: activityId, ...visibleActivityWhere(currentUser.id) },
     include: {
       activity_participants: {
         select: {

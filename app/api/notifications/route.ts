@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUserOrRedirect } from "@/server/auth";
+import { getSessionUserId } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(request: NextRequest) {
-  const currentUser = await getCurrentUserOrRedirect();
+  const userId = await getSessionUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json();
   const action = body?.action as string | undefined;
   const notificationId = body?.notificationId as string | undefined;
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     await prisma.notifications.updateMany({
       where: {
         id: notificationId,
-        user_id: currentUser.id,
+        user_id: userId,
       },
       data: {
         read: true,
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
   if (action === "markAllRead") {
     await prisma.notifications.updateMany({
       where: {
-        user_id: currentUser.id,
+        user_id: userId,
         read: false,
       },
       data: {
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
     await prisma.notifications.deleteMany({
       where: {
         id: notificationId,
-        user_id: currentUser.id,
+        user_id: userId,
       },
     });
 

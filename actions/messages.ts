@@ -1,5 +1,6 @@
 "use server";
 
+import { publicUserSelect } from "@/lib/user-projections";
 import { revalidatePath } from "next/cache";
 import { getImageUploadError } from "@/lib/image-upload";
 import { getCurrentUserOrRedirect } from "@/server/auth";
@@ -11,6 +12,7 @@ import {
   getOrCreateDirectConversation,
   hideDirectMessageThread,
 } from "@/server/direct-messages";
+import { availableUserWhere, visibleCommunityWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
 import { uploadImage } from "@/server/storage";
 import { ensureDirectThreadHiddenAtColumn, ensureDirectThreadLastReadAtColumn } from "@/server/chat-read-state";
@@ -43,7 +45,7 @@ export async function sendCommunityChatMessageAction(formData: FormData) {
   await ensureCommunityMessageInteractionSchema();
 
   const community = await prisma.communities.findUnique({
-    where: { id: communityId },
+    where: { id: communityId, AND: [visibleCommunityWhere(currentUser.id)] },
     include: {
       community_members: {
         where: {
@@ -58,7 +60,7 @@ export async function sendCommunityChatMessageAction(formData: FormData) {
           id: true,
         },
       },
-      users: true,
+      users: { select: publicUserSelect },
     },
   });
 
@@ -252,7 +254,7 @@ export async function toggleMessageLikeAction(chatType: "dm" | "community", chat
     await assertDirectMessageThreadAccess(currentUser.id, chatId);
 
     const message = await prisma.direct_messages.findUnique({
-      where: { id: messageId },
+      where: { id: messageId, users: { is: availableUserWhere(currentUser.id) } },
       select: {
         id: true,
         thread_id: true,
@@ -298,6 +300,7 @@ export async function toggleMessageLikeAction(chatType: "dm" | "community", chat
           community_id: chatId,
           user_id: currentUser.id,
         },
+        communities: { is: visibleCommunityWhere(currentUser.id) },
       },
       select: {
         user_id: true,
@@ -405,6 +408,7 @@ export async function deleteMessageAction(chatType: "dm" | "community", chatId: 
           community_id: chatId,
           user_id: currentUser.id,
         },
+        communities: { is: visibleCommunityWhere(currentUser.id) },
       },
       select: {
         user_id: true,

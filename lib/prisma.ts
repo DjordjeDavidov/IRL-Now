@@ -1,3 +1,4 @@
+import "server-only";
 import { PrismaClient } from "@prisma/client";
 
 const allowedDatabaseProtocols = ["postgresql:", "postgres:", "prisma:", "prisma+postgres:"];

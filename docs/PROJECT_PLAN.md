@@ -1,0 +1,97 @@
+# IRL Now project plan
+
+Last updated **2026-12-25** for the Sprint 1 IRL-102 landing follow-up. Current delivery steering supersedes the affected Revision 7 gates.
+
+## Sources and reconciliation
+
+| Source | Evidence and authority |
+| --- | --- |
+| Current user instructions, IRL-012 (2026-12-25) | Approved incremental development, Supabase Auth target, web before React Native, persistent documentation workflow |
+| IRL-008 request and implementation report in this development conversation | Local security scope, nine tests, typecheck/build evidence, outstanding browser validation |
+| [IRL Now — Design Logbook](https://chatgpt.com/space/page_c49ea65b33b08191808cf968a0caf51a), v1.6, 2026-12-23, Page sequence 6 read on 2026-12-25 | Existing UI Decision Log equivalent; authoritative design decisions and history; explicitly not a complete development backlog |
+| Working tree and source audit | Actual implemented architecture, branch `main`, HEAD `4135470657204c7b8991348f6b64d83bd0583ec4` (`Dev start fix`). See Progress for the checkout path. |
+| [Product Backlog and Delivery Roadmap](../IRL_Now_Product_Backlog_and_Roadmap.md), Revision 7, 2026-12-25 | Sprint sequence, priorities, dependencies and acceptance criteria. Its historical rename deferral is superseded by the current user instruction. |
+| Current Sprint 1 instructions | Landing V2 governs the existing hero. The four IRL-102 follow-up boards govern the sample AI search, Belgrade map, people/community/plan cards and footer. The Electric Iris registration board and combined IRL-103/104 brief govern both authentication screens. |
+
+No repository README, AGENTS, project plan, design guide or iteration log was found before IRL-012, including the inspected local Git documentation history. Existing application history and the external design history remain intact. The requested files now provide repository continuity; the Design System is an implementation companion, not a second external decision log.
+
+## Approved direction
+
+- Incrementally improve and redesign the existing application; do not rebuild from scratch.
+- **Supabase Auth is the target authentication system.** The provider integration is implemented behind an opt-in flag. Legacy sign-in and sessions remain the default until staging acceptance and cutover.
+- Existing application user IDs and relationships remain the authorization boundary. Review identity linking, account recovery and rollback before applying the [Supabase Auth setup](AUTH_SETUP.md) to a live environment.
+- Build and stabilize the web application first; Expo/React Native afterwards. Design desktop and mobile web together and share suitable tokens, types and business logic later.
+- Use the Electric Iris / neutral design direction and the status-qualified rules in [Design System](DESIGN_SYSTEM.md). Do not mistake legacy CSS for approved IRL Now styling.
+- The authorized GitHub repository name is `IRL-Now` and the requested local checkout name is `IRL Now`. The npm package is `syncup`. See Progress for rename evidence.
+
+## Sprint 0 ? ticket ledger
+
+Revision 7 lists this as the first executable backlog. Status reflects evidence from the checkout and prior reports. The source document retains full acceptance criteria and historical revisions.
+
+| Ticket | Priority | Current status and gate |
+| --- | --- | --- |
+| IRL-001 - Participant count and capacity | P0 | Implemented locally / Review. Counts use confirmed rows. A transaction locks the activity row for joins and leaves. Synthetic contention passed. PostgreSQL contention and historical FULL values need isolated verification. |
+| IRL-002 - Community Upcoming count vs list | P0/P1 | Implemented locally / Review. The authorized, future OPEN/FULL predicate is shared by the total and chronological preview. Runtime validation pending. |
+| IRL-003 - AI search resilience | P1 | Deferred to a later QA phase by current delivery steering. |
+| IRL-004 ? Repository/deploy inventory | P0 | Source audit and repository/remote identity verified. Safe runtime/staging, deployment assessment and rollback verification remain open. |
+| IRL-005 ? Regression suite | P1 | Nine IRL-008 checks exist. Broader matching/activity baselines and functional, search and concurrency coverage still need verification or delivery. |
+| IRL-006 ? Rebrand/config audit | P1 | GitHub renamed and origin updated under separate explicit authorization. Local checkout rename blocked by Windows. User-facing rebrand and remaining config audit are pending. |
+| IRL-007 ? Technical baseline and risk register | P1 | Source baseline and known risks recorded. Native implications and remaining runtime risks need follow-up. |
+| IRL-008 ? Sensitive user-data boundary | P0 | Implemented locally / Review, uncommitted. Nine tests and typecheck passed again. Authenticated browser/RSC/API validation blocked by lack of a verified isolated database. |
+| IRL-009 - Session Security | P0 | Implemented locally / Review. Dedicated key, strict cookies, active-account checks and password-change revocation passed synthetic validation. Staging verification, shared credential throttling and copied-cookie revocation on logout remain open. |
+| IRL-010 - Search/participation authorization and data minimization | P0 | Implemented locally / Review for application reads and actions. Isolated browser/database validation and private media storage enforcement remain open. |
+| IRL-011 - Test/lint baseline | P1 | Implemented locally / Review. ESLint runs with zero errors and eight warnings. Synthetic regressions, typecheck and production build passed. |
+| IRL-012 ? Repository documentation continuity | Not specified | Canonical docs established locally. Revision 7 reconciliation completed in this iteration. |
+
+Record the IRL-008 environment blocker and finish browser acceptance when a verified isolated environment is available. Keep IRL-009, IRL-010 and IRL-011 separately reviewable. Any assessment of a deployed IRL-008 risk needs an authorized environment and evidence.
+
+## Sprint 1 - iterations 1.1 to 1.3
+
+| Ticket | Status | Remaining review |
+| --- | --- | --- |
+| IRL-102 - Landing Page Redesign and Brand Foundation | Implemented locally / Review | Review actual desktop, tablet and mobile captures and validate auth behavior later in an isolated end-to-end environment. |
+| IRL-102 - Landing follow-up | Implemented locally / Review | Review full-page light and dark captures. Footer legal links require approved Terms and Privacy Policy destinations before release. |
+| IRL-103 - Supabase Auth Migration | Application integration implemented locally / Review. Cutover blocked. | Review the additive migration and exercise email/SMTP, Google, Apple, recovery, legacy claims, session behavior and rollback in staging. |
+| IRL-104 - Login and Register Redesign | Implemented locally / Review | Review the responsive and dark captures. Publish and configure approved Terms of Service and Privacy Policy URLs before launch. |
+
+Next iteration is **Onboarding redesign**. Preserve routing for both new and returning users. The public brand foundations cover Landing V2, its follow-up previews, the demo and authentication. Production Discover and map work stays in Sprint 3.
+
+## Revision 7 delivery sequence
+
+| Sprint | Goal and gate |
+| --- | --- |
+| 0 | Source audit, security and core stabilization, including IRL-008/009/010 and the IRL-011 baseline. |
+| 1 | Public Landing V2 (IRL-102), staged Supabase Auth integration (IRL-103) and shared authentication redesign (IRL-104), followed by onboarding redesign. |
+| 1B | Review the IRL-001/002 implementation and outstanding database/browser acceptance. IRL-003 reliability is deferred to later QA. |
+| 2 | Activity lifecycle and Home. Validate counts, capacity, permissions, host and participant states. |
+| 3 | Discover and map. Unify list/map filters and search, with a map event horizon of at most seven days and today/tomorrow prioritized. |
+| 4 | Communities 2.0. My Communities, Upcoming, recommendations, membership and visibility. |
+| 5 | Profiles, connections and business foundation. Verify existing follow semantics and establish business ownership and official events. |
+| 6 | Communication and notifications. Inbox, chat authorization, unread states and recoverable sending. |
+| 7 | IRL Now Mode. Recover and approve the precise product rules before a scoped implementation. |
+| 8 | Moments and social feed. Audience, media, moderation and eligible opt-in venue sharing. |
+| 9 | Monetization and business promotion. Build and test entitlement and sponsorship foundations. Commercial activation is a separate decision. |
+| 10 | Web release readiness. Cross-product security, accessibility, responsive/theme, operational and rollback checks. |
+| 11 | React Native foundation and iOS/Android beta after the web release gate. |
+| 12+ | Native parity, platform acceptance and release. |
+
+Sprint numbers are planning units. Exact dates, estimates, later ticket IDs and detailed product decisions remain open where Revision 7 leaves them unresolved. Its first visible web implementation slice is Landing V2 (IRL-102). The Design Logbook's Home/Feed concept is a design workstream. Preserve approved design decisions and consult the relevant boards when each slice begins.
+
+## Iteration and acceptance structure
+
+- Keep established `IRL-###` task IDs. Use task-local iteration labels, for example `IRL-008 / iteration 1` and `IRL-012 / iteration 1`.
+- Record each meaningful implementation/review pass in [Progress](PROGRESS.md), with evidence and unresolved gates. A retrospective entry must identify its source.
+- Separate planned, in-progress, implemented locally/in-review and accepted work. Track committed/deployed independently; neither follows automatically from acceptance.
+- Every task has scope, acceptance checks, changed paths, results, risks and a next action. Missing roadmap criteria remain visibly unresolved.
+- For UI, approval requires source-aligned desktop/mobile designs, theme/state behavior and accessibility checks. Inter is prescribed for the current public web and authentication surfaces.
+
+## Decision record
+
+| Date | Decision / reconciliation | Source |
+| --- | --- | --- |
+| 2026-12-23 | Electric Iris, neutral foundation, light/dark/system and navigation rules; retain tentative statuses for font, measurements and assets | Design Logbook v1.6 and its preserved v0.1–v1.6 history |
+| 2026-12-25 | Incremental application development; Supabase Auth target; web before React Native | User's IRL-012 instructions |
+| 2026-12-25 | Persist repository instructions, plan, progress and design companion; preserve existing IRL-008 work and naming | User's IRL-012 instructions |
+| 2026-12-25 | Separate backlog source still required; no invented next ticket or approved sprint ordering | Repository/connected-source discovery in IRL-012 |
+| 2026-12-25 | Reconciled Revision 7 and recorded User-confirmed next task IRL-009. GitHub rename authorized separately in the current request. | Revision 7 and current user instructions |
+| 2026-12-25 | Combined IRL-010/001/002/011 in the final Sprint 0 iteration. Deferred IRL-003 to later QA and set Sprint 1 Landing Page Redesign as the next phase after review. | Current user instructions |

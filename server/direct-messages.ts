@@ -1,3 +1,5 @@
+import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
+import { visibleProfileWhere } from "@/server/content-access";
 import { Prisma } from "@/lib/prisma-generated";
 import { prisma } from "@/lib/prisma";
 import {
@@ -114,10 +116,11 @@ async function assertDirectConversationTarget(
   const target = await tx.users.findUnique({
     where: {
       id: targetUserId,
-      status: "ACTIVE",
+      AND: [visibleProfileWhere(currentUserId)],
     },
-    include: {
-      profiles: true,
+    select: {
+      ...publicUserSelect,
+      profiles: { select: publicProfileSelect },
     },
   });
 
@@ -205,6 +208,7 @@ export async function searchDirectMessageUsers(currentUserId: string, rawQuery: 
 
   const where: Prisma.usersWhereInput = {
     AND: [
+      visibleProfileWhere(currentUserId),
       {
         id: {
           not: currentUserId,
@@ -232,8 +236,9 @@ export async function searchDirectMessageUsers(currentUserId: string, rawQuery: 
 
   const users = await prisma.users.findMany({
     where,
-    include: {
-      profiles: true,
+    select: {
+      ...publicUserSelect,
+      profiles: { select: publicProfileSelect },
     },
     take: query ? DIRECT_SEARCH_LIMIT * 2 : DIRECT_SEARCH_LIMIT,
   });

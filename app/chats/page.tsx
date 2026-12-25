@@ -1,3 +1,4 @@
+import { toNavbarUser } from "@/lib/user-projections";
 import { logoutAction } from "@/actions/feed";
 import { Navbar } from "@/components/navbar";
 import { getCurrentUserOrRedirect } from "@/server/auth";
@@ -10,7 +11,7 @@ export default async function ChatsPage() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden">
-      <Navbar user={currentUser} logoutAction={logoutAction} />
+      <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
       <div className="flex-1 min-h-0 overflow-hidden">
         <ChatsPageContent chats={chats.filter((chat): chat is NonNullable<typeof chat> => chat !== null)} currentUserId={currentUser.id} />
       </div>

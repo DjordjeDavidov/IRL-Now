@@ -1,4 +1,6 @@
+import { toNavbarUser, toSettingsUser } from "@/lib/user-projections";
 import { logoutAction } from "@/actions/feed";
+import { isSupabaseAuthEnabled } from "@/lib/auth/config";
 import { changePasswordAction } from "@/actions/auth";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { getOnboardingData } from "@/server/queries";
@@ -15,13 +17,14 @@ export default async function SettingsPage() {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
 
         <div className="mx-auto max-w-6xl py-8">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)] lg:items-start">
             <SettingsForm
+                emailManaged={isSupabaseAuthEnabled()}
               action={updateSettingsAction}
-              user={currentUser}
+              user={toSettingsUser(currentUser)}
               languages={data.languages}
               interests={data.interests}
               vibeTags={data.vibeTags}

@@ -1,0 +1,107 @@
+# IRL Now design system — repository implementation companion
+
+Last reconciled: **2026-12-25** against [IRL Now — Design Logbook](https://chatgpt.com/space/page_c49ea65b33b08191808cf968a0caf51a), **v1.6, 2026-12-23, Page sequence 6**.
+
+The linked Page is the existing UI Decision Log equivalent and retains the full asset links, alternatives and v0.1–v1.6 history. This file records implementation-relevant decisions and differences from the current repository. Do not create a competing decision log or treat old concept images as newer approval. The source has been read; referenced image/assets have not been visually revalidated or imported in IRL-012.
+
+## Approved identity and rules
+
+IRL Now is an urban, contemporary, approachable mainstream social platform connecting people, interests, communities and real experiences. Content and people take priority over decoration; recommendations and real-world activities support them. It is not a dating, travel, outdoor-only or administrative dashboard product.
+
+- Electric Iris on neutral black/white surfaces ("Monochrome chrome"). Content supplies most visual color.
+- Avoid the rejected green/outdoor direction, neon/glassmorphism, large decorative gradients, excessive framed elements and massive hero sections.
+- Use restrained separators and content-focused feeds; avoid cards nested inside cards.
+- Short meaningful button labels stay on one line. Do not show a redundant Home heading above the Home feed.
+- Light, Dark and System themes are the target. Status meaning must not rely on color alone; aim for WCAG AA text contrast and test all actual component states.
+
+## Approved color foundation
+
+| Semantic token | Light | Dark |
+| --- | --- | --- |
+| Background | `#F8F8FA` | `#101014` |
+| Surface | `#FFFFFF` | `#1B1B22` |
+| Subtle surface | `#F0F0F4` | `#24242C` |
+| Primary | `#5143DA` (Electric Iris) | `#A89CFF` (Soft Iris) |
+| On primary | `#FFFFFF` | `#15151A` |
+| Primary subtle | `#ECE9FF` | `#2A2547` |
+| Text | `#17171C` | `#F5F5F7` |
+| Secondary text | `#60606D` | `#B2B1BE` |
+| Border | `#E4E4EB` | `#303039` |
+| Success | `#15734B` | `#79D6A2` |
+| Error | `#B42338` | `#FF93A4` |
+| Warning | `#945A13` | `#FFD18B` |
+
+Neutral surfaces dominate; reserve iris for primary actions, selected tabs and discreet emphasis. The source's 80/15/5 balance is guidance, not a fixed quota. Its reported sample contrast checks are design evidence, not a fresh browser accessibility pass; validate the implemented combinations and states.
+
+## Typography and component starting values
+
+**Inter is approved for Landing V2 and the shared authentication redesign.** The broader web and native typography system remains subject to review as each surface is implemented. The working wordmark uses Inter Bold outlines.
+
+| Role | Size | Line height | Weight |
+| --- | --- | --- | --- |
+| Display | 32 px | 40 px | 700 |
+| Page | 24 px | 32 px | 600 |
+| Section | 20 px | 28 px | 600 |
+| Body | 16 px | 24 px | 400 |
+| Username | 15 px | 20 px | 500–600 |
+| Metadata | 13 px | 18 px | 400 |
+| Navigation label, where needed | 12 px | 16 px | 500 |
+
+The source gives these foundations; exact component dimensions and states remain subject to review:
+
+- Spacing: 4, 8, 12, 16, 24, 32, 48, 64 px; base rhythm 8 px.
+- Starting radii: buttons 8 px, photos 12 px, cards 16 px, modals 24 px; circular avatars.
+- Lucide is the initial icon library; standard icons 24 px with consistent stroke. Interactive targets approximately 44 × 44 px or larger.
+- Buttons: 40–48 px standard height; labels such as Join, Follow, Send, Post, Create.
+- Define hover, focus, pressed, loading, disabled, success and error states. Respect reduced motion.
+- Motion durations are proposals to test: press 100–150 ms, tab 150–200 ms, like 180–250 ms, menu/modal 200–300 ms. Mobile haptics belong to later native implementation.
+
+## Navigation and responsive behavior
+
+- Mobile bottom navigation: exactly **Home, Explore, Moments, Groups, Inbox**, in that order. Icons only, with accessible names retained for screen readers. Active state uses both iris and shape.
+- Home header: working `irlnow.` wordmark, Create action, Notifications and profile/avatar; no redundant Home title.
+- Create is an action, not a sixth primary tab: mobile bottom sheet / desktop modal.
+- Desktop uses the same primary destinations with secondary Notifications, Saved and Profile. The collapsible icon-only sidebar remains a proposal.
+- Wide desktop: navigation, feed, relevant recommendations. Smaller desktop/tablet: two columns or compact navigation. Mobile: one feed with bottom navigation and safe-area handling.
+- Reference frames: 1440 px desktop and 390 px mobile. Proposed dimensions: expanded sidebar 232–256 px, feed 600–680 px, recommendation column 300–320 px, mobile margins 16 px, bottom navigation 56–64 px plus safe area. Check narrower screens, long names and localization.
+
+These navigation destinations are target design semantics, not instructions to rename current routes or implement missing modules during Sprint 0 documentation/security work.
+
+## Assets, design history and open decisions
+
+- **Wordmark 01** and **App Icon 05 — White/Iris** are selected working directions, not release-validated assets. Icon 05 uses an iris joined `irl` monogram on white; 07 Compact remains an alternative.
+- Favicon 01 is provisional and needs alignment with the newer mark. App Icon 01 is archived and must not be automatically reused; the log records why it was rejected.
+- Retain the original asset links and history in the Design Logbook. Assets have not been added to this repository by IRL-012. Current `public/SyncUpLogo.png`, `public/favicon.png` and `public/hero-social.png` remain legacy assets.
+- Before release, resolve the source's outstanding brand-distinctiveness review. This is an open release item, not a reason to block all design work.
+- Home/Feed and Create remain concepts in the Design Logbook. The subsequent Electric Iris registration board is approved for Login and Register. Onboarding is the next design scope.
+- A confirmed screen needs desktop/mobile, theme variants, token references, important states and interactions. Follow the source's most recent confirmed decisions over older images.
+
+## IRL-102 public web foundation
+
+The approved Landing V2 board governs `/`. Desktop places the copy beside the layered activity preview. Tablet stacks the hero and keeps the six categories in a strip. Mobile uses the iris welcome screen, safe-area insets, a compact preview and stacked account actions. The category grid follows the mobile welcome. The `/demo` route shares the public foundation and uses fictional, read-only activity data.
+
+`components/landing/landing.module.css` scopes semantic light/dark colors, Inter, spacing, radii, shadows and interaction states to the public surfaces. Inter is the typeface selected for this iteration. It is self-hosted with its SIL Open Font License in `public/brand/fonts/`. The public pages follow the system theme. The mobile hero uses white text on an iris gradient in both themes. Keyboard focus, reduced motion and minimum button heights apply across the public pages.
+
+`public/brand/` contains the supplied Wordmark 01 PNG, Favicon 01 SVG/ICO and App Icon 05 iOS PNG. The mobile and dark wordmarks use the original PNG as a mask. `public/landing/` contains optimized WebP activity photos and fictional portraits plus `map.svg`, an illustrative vector street map. All preview cards are rendered separately over the map with HTML and CSS. Photos and mock participation counts are illustrative.
+
+## IRL-102 landing follow-up
+
+The four follow-up boards govern the sections below the existing Landing V2 hero and category strip. The order is sample AI search, Belgrade map, example person/community/plan cards, the Electric Iris registration banner, and the footer. The new sections inherit Inter and the system light/dark tokens from the public surface. The fictional examples use a real search input, labelled buttons, rounded photo cards and expandable details.
+
+At 1088 px and up, the search results and people cards are three columns and the selected activity sits inside the map. Tablet puts search results in horizontal rows, arranges the first two people cards side by side and places the activity below them. Mobile stacks the cards and filters, with compact horizontal photo layouts. Below desktop, the map selection appears beneath the map.
+
+The map uses a schematic local illustration with photo pins, an activity heat switch and date/category controls. All results, marker counts and dates come from fixed sample data. The Explore Discover link opens the existing authenticated route. The final banner links to registration and the footer uses the existing wordmark and demo route. Terms and Privacy text become links when approved destinations are configured. See [Auth setup](AUTH_SETUP.md).
+
+## IRL-104 authentication surfaces
+
+The approved Electric Iris registration board governs both entry pages. At 1088 px and up, `AuthShell` splits the screen between the form and the illustrated map with fictional activity and compatibility cards. From 601 to 1087 px, a compact route-and-wordmark banner sits above the form. At 600 px and below, Back and the wordmark lead into a single scrollable column. The components reuse the existing public map, brand assets, Inter and light/dark tokens. The illustration is separately rendered decorative content.
+
+`AuthForm` provides accessible labels, password-manager autocomplete, visible focus, password reveal, pending and field error states. The same shell wraps confirmation, recovery, reset and legacy account linking. Standard controls use public brand colors; the provider controls use the official Google mark and typeface and Apple light/dark artwork. See [Authentication setup](AUTH_SETUP.md) for provider activation and legal-link requirements. [Login and Register review captures](review/irl-103-104/).
+
+## Legacy authenticated implementation
+
+`app/globals.css` currently defines a legacy dark palette: primary `#4f46e5`, accent `#22c55e`, background `#0b1020`, surface `#12182b`, card `#172036`, border `#26314f`, primary text `#f8fafc`, secondary text `#94a3b8`, danger `#ef4444`. It also uses glass panels, glows, gradients and particles that differ from the approved direction.
+
+`--font-inter` currently resolves to Segoe UI/Helvetica/Arial, and `--font-sora` to Trebuchet MS/Avenir Next/Segoe UI. These names do not establish that Inter or Sora is installed. Styling uses Tailwind v4 through `postcss.config.mjs` and `@import "tailwindcss"`; theme values are not yet mapped into a complete semantic light/dark system. Current dark styling is fixed; the approved theme switch is not implemented.
+
+Authenticated routes still use this legacy foundation. Future iterations can adopt the public semantic tokens as individual screens are redesigned.

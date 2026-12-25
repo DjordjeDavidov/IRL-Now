@@ -1,14 +1,19 @@
 "use server";
 
 import bcrypt from "bcrypt";
-import { Prisma } from "@/lib/prisma-generated";
 import { redirect } from "next/navigation";
+import { isSupabaseAuthEnabled } from "@/lib/auth/config";
 import { prisma } from "@/lib/prisma";
-import { createSession } from "@/lib/session";
+import { createSession, requireSessionConfiguration } from "@/lib/session";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { FormState, fromZodError, loginSchema, passwordChangeSchema, registerSchema } from "@/lib/validation";
 
+// A synthetic bcrypt hash keeps the missing-account path on the same work factor.
+const DUMMY_HASH = "$2b$10$xHMK783AQlnwGKjks3JhrObL831sAYEjIY7MMkp8GfZ7LM9F4PjTG";
+const INVALID_CREDENTIALS = "Unable to sign in with those credentials.";
+
 export async function registerAction(_: FormState, formData: FormData): Promise<FormState> {
+  if (isSupabaseAuthEnabled()) return { message: "Use the current registration form." };
   const parsed = registerSchema.safeParse({
     email: formData.get("email"),
     username: formData.get("username"),
@@ -22,8 +27,10 @@ export async function registerAction(_: FormState, formData: FormData): Promise<
   const { email, username, password } = parsed.data;
 
   try {
+    requireSessionConfiguration();
     const password_hash = await bcrypt.hash(password, 10);
     const user = await prisma.users.create({
+      select: { id: true },
       data: {
         email: email.toLowerCase(),
         username: username.toLowerCase(),
@@ -31,14 +38,8 @@ export async function registerAction(_: FormState, formData: FormData): Promise<
       },
     });
 
-    await createSession(user.id);
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return {
-        message: "That email or username is already taken.",
-      };
-    }
-
+    await createSession(user.id, password_hash);
+  } catch {
     return {
       message: "Something went wrong while creating your account.",
     };
@@ -58,32 +59,31 @@ export async function loginAction(_: FormState, formData: FormData): Promise<For
   }
 
   const { email, password } = parsed.data;
-  const user = await prisma.users.findUnique({
-    where: {
-      email: email.toLowerCase(),
-    },
-    include: {
-      profiles: true,
-    },
-  });
+  if (isSupabaseAuthEnabled()) {
+    const { supabaseLogin } = await import("@/lib/auth/login");
+    return supabaseLogin(email, password);
+  }
+  let destination: string;
+  try {
+    requireSessionConfiguration();
+    const user = await prisma.users.findUnique({
+      where: { email: email.toLowerCase(), status: "ACTIVE" },
+      select: {
+        id: true,
+        password_hash: true,
+        profiles: { select: { full_name: true } },
+      },
+    });
+    const valid = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
+    if (!user || !valid) return { message: INVALID_CREDENTIALS };
 
-  if (!user) {
-    return {
-      message: "We could not find an account with those details.",
-    };
+    await createSession(user.id, user.password_hash);
+    destination = user.profiles?.full_name ? "/home" : "/onboarding";
+  } catch {
+    return { message: "Sign-in is temporarily unavailable." };
   }
 
-  const valid = await bcrypt.compare(password, user.password_hash);
-
-  if (!valid) {
-    return {
-      message: "Incorrect password. Try again.",
-    };
-  }
-
-  await createSession(user.id);
-
-  redirect(user.profiles?.full_name ? "/home" : "/onboarding");
+  redirect(destination);
 }
 
 export async function changePasswordAction(_: FormState, formData: FormData): Promise<FormState> {
@@ -97,44 +97,59 @@ export async function changePasswordAction(_: FormState, formData: FormData): Pr
   }
 
   const currentUser = await getCurrentUserOrRedirect();
-  const user = await prisma.users.findUnique({
-    where: { id: currentUser.id },
-  });
-
-  if (!user) {
-    return {
-      message: "Unable to verify your account.",
-    };
+  if (isSupabaseAuthEnabled()) {
+    const { verifiedSupabaseUser, endSupabaseSession } = await import("@/lib/auth/supabase-server");
+    const { rejectOldAppTokens } = await import("@/lib/auth/identity");
+    try {
+      const verified = await verifiedSupabaseUser();
+      if (!verified) return { message: "Unable to update your password." };
+      const bound = await prisma.users.findUnique({
+        where: { id: currentUser.id, supabase_auth_id: verified.user.id, status: "ACTIVE" }, select: { id: true },
+      });
+      if (!bound) return { message: "Unable to update your password." };
+      const { error } = await verified.client.auth.updateUser({
+        current_password: parsed.data.current_password, password: parsed.data.new_password,
+      });
+      if (error) return { message: "Unable to update your password. Check your current password or use recovery." };
+      await rejectOldAppTokens(verified.user.id);
+      const signOut = await verified.client.auth.signOut({ scope: "global" });
+      if (!signOut.error) await rejectOldAppTokens(verified.user.id);
+      await endSupabaseSession().catch(() => undefined);
+    } catch { return { message: "Unable to update your password." }; }
+    redirect("/login?notice=reset");
   }
-
-  const valid = await bcrypt.compare(parsed.data.current_password, user.password_hash);
-
-  if (!valid) {
-    return {
-      message: "Current password is incorrect.",
-      errors: {
-        current_password: ["Current password is incorrect."],
-      },
-      success: false,
-    };
-  }
-
   try {
-    const password_hash = await bcrypt.hash(parsed.data.new_password, 10);
-    await prisma.users.update({
-      where: { id: currentUser.id },
-      data: {
-        password_hash,
-      },
+    requireSessionConfiguration();
+    const user = await prisma.users.findUnique({
+      where: { id: currentUser.id, status: "ACTIVE" },
+      select: { password_hash: true },
     });
-  } catch (error) {
-    return {
-      message: error instanceof Error ? error.message : "Unable to update your password.",
-    };
+    if (!user) return { message: "Unable to update your password." };
+
+    const valid = await bcrypt.compare(parsed.data.current_password, user.password_hash);
+    if (!valid) {
+      return {
+        message: "Current password is incorrect.",
+        errors: { current_password: ["Current password is incorrect."] },
+        success: false,
+      };
+    }
+
+    const password_hash = await bcrypt.hash(parsed.data.new_password, 10);
+    const updated = await prisma.users.updateMany({
+      where: { id: currentUser.id, status: "ACTIVE", password_hash: user.password_hash },
+      data: { password_hash },
+    });
+    if (updated.count !== 1) return { message: "Unable to update your password." };
+
+    try {
+      await createSession(currentUser.id, password_hash);
+    } catch {
+      return { message: "Your password was updated. Please log in again.", success: true };
+    }
+  } catch {
+    return { message: "Unable to update your password." };
   }
 
-  return {
-    message: "Your password has been updated successfully.",
-    success: true,
-  };
+  return { message: "Your password has been updated successfully.", success: true };
 }

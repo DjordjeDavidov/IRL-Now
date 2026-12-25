@@ -3,6 +3,7 @@
 import { Prisma, community_visibility } from "@/lib/prisma-generated";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { publicCommunityWhere, visibleCommunityWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
 import { communityCategoryValues } from "@/lib/community-categories";
 import {
@@ -291,7 +292,7 @@ export async function updateCommunityAction(
   }
 
   const existingCommunity = await prisma.communities.findUnique({
-    where: { id: communityId },
+    where: { id: communityId, AND: [visibleCommunityWhere(currentUser.id)] },
     select: {
       id: true,
       slug: true,
@@ -395,8 +396,8 @@ export async function joinCommunityAction(communityId: string): Promise<{ succes
   try {
     const currentUser = await getCurrentUserOrRedirect();
 
-    const community = await prisma.communities.findUnique({
-      where: { id: communityId },
+    const community = await prisma.communities.findFirst({
+      where: { id: communityId, ...publicCommunityWhere(currentUser.id) },
       select: { id: true, slug: true },
     });
 
@@ -433,10 +434,10 @@ export async function joinCommunityAction(communityId: string): Promise<{ succes
     });
 
     return { success: true, message: "Successfully joined the community!" };
-  } catch (error) {
+  } catch {
     return {
       success: false,
-      message: error instanceof Error ? error.message : "Could not join the community right now.",
+      message: "Could not join the community right now.",
     };
   }
 }
@@ -527,7 +528,7 @@ export async function updateCommunityMemberRoleAction(args: {
       },
     }),
     prisma.communities.findUnique({
-      where: { id: args.communityId },
+      where: { id: args.communityId, AND: [visibleCommunityWhere(currentUser.id)] },
       select: {
         id: true,
         slug: true,
@@ -598,7 +599,7 @@ export async function removeCommunityMemberAction(args: {
       },
     }),
     prisma.communities.findUnique({
-      where: { id: args.communityId },
+      where: { id: args.communityId, AND: [visibleCommunityWhere(currentUser.id)] },
       select: {
         id: true,
         slug: true,

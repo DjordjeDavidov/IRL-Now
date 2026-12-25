@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="irl-favicon-title">
+  <title id="irl-favicon-title">IRL Now</title>
+  <style>
+    .irl-favicon-ink { fill: #5143DA; }
+    @media (prefers-color-scheme: dark) { .irl-favicon-ink { fill: #A89CFF; } }
+  </style>
+  <g class="irl-favicon-ink" fill="#5143DA" transform="translate(56.0000 452.9773) scale(0.25188917)">
+    <path transform="translate(-114 0) scale(1 -1)" d="M128 0V1118H428V0ZM278 1264Q210 1264 162.0 1309.0Q114 1354 114 1418Q114 1482 162.0 1527.0Q210 1572 278 1572Q346 1572 394.5 1527.5Q443 1483 443 1418Q443 1354 394.5 1309.0Q346 1264 278 1264Z"/><path transform="translate(301 0) scale(1 -1)" d="M128 0V1118H418V923H430Q461 1027 533.5 1080.0Q606 1133 700 1133Q723 1133 750.0 1130.5Q777 1128 797 1123V855Q777 862 739.0 866.0Q701 870 667 870Q599 870 544.0 840.5Q489 811 458.5 758.5Q428 706 428 636V0Z"/>
+    <circle cx="1397" cy="-183" r="191"/>
+  </g>
+</svg>

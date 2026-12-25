@@ -1,46 +1,25 @@
-import { AuthCard } from "@/components/auth-card";
-import { Navbar } from "@/components/navbar";
-import { registerAction } from "@/actions/auth";
-import { getCurrentUser } from "@/server/auth";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { signUpAction } from "@/actions/supabase-auth";
+import { AuthForm } from "@/components/auth/auth-form";
+import { AuthShell, authMetadata } from "@/components/auth/auth-shell";
+import { EntryNotice, LegalNotice, SocialActions } from "@/components/auth/auth-entry";
+import styles from "@/components/auth/auth.module.css";
+import { getCurrentUser } from "@/server/auth";
 
-export default async function RegisterPage() {
+export const metadata = authMetadata("Create your account");
+
+export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
   const user = await getCurrentUser();
-
-  if (user) {
-    redirect("/home");
-  }
-
+  if (user) redirect(user.profiles?.full_name ? "/home" : "/onboarding");
+  const { notice } = await searchParams;
   return (
-    <div className="app-shell">
-      <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col px-4 pb-12 pt-4 sm:px-6 lg:px-8">
-        <Navbar />
-        <div className="grid flex-1 items-center gap-8 py-10 lg:grid-cols-[1fr_440px]">
-          <section className="hidden lg:block">
-            <p className="text-sm font-semibold uppercase tracking-[0.26em] text-indigo-300">
-              Join SyncUp
-            </p>
-            <h1 className="section-title mt-4 max-w-xl text-5xl leading-tight text-slate-50">
-              Create your account and start discovering people, communities, and plans.
-            </h1>
-            <p className="mt-6 max-w-xl text-base leading-7 text-slate-300">
-              This is a friendship-first space. Build your profile, share your vibe,
-              and find communities that feel like home.
-            </p>
-          </section>
-          <AuthCard
-            action={registerAction}
-            fields={["email", "username", "password"]}
-            footerHref="/login"
-            footerText="Already have an account?"
-            footerLinkLabel="Log in"
-            submitLabel="Create account"
-            title="Create your account"
-            description="Use your email, choose a username, and pick a secure password."
-            showConfirmPassword
-          />
-        </div>
-      </div>
-    </div>
+    <AuthShell title="Create your account." subtitle="Start making real plans.">
+      <EntryNotice notice={notice} />
+      <AuthForm mode="register" submit={signUpAction} />
+      <SocialActions returnTo="register" />
+      <LegalNotice />
+      <p className={styles.footer}>Already have an account? <Link href="/login">Log in</Link></p>
+    </AuthShell>
   );
 }

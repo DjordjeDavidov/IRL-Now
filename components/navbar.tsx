@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Heart, Home, MessageCircleMore, Sparkles, Users2 } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { GlobalSearch } from "@/components/global-search";
 import { LogoutButton } from "@/components/logout-button";
@@ -22,11 +22,14 @@ type NavbarProps = {
   logoutAction?: () => Promise<void>;
 };
 
+const subscribeToHydration = () => () => {};
+
 export function Navbar({ user, logoutAction }: NavbarProps) {
   const [isVisible, setIsVisible] = useState(true);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
-  const [unreadCounts, setUnreadCounts] = useState<{ messagesUnreadCount: number; activityUnreadCount: number } | null>(null);
-  const [isClient, setIsClient] = useState(false);
+  const [unreadCounts, setUnreadCounts] = useState<{ messagesUnreadCount: number; activityUnreadCount: number; userId: string } | null>(null);
+  const unreadForUser = unreadCounts?.userId === user?.id ? unreadCounts : null;
+  const isClient = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [profileMenuPosition, setProfileMenuPosition] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
   const lastScrollY = useRef(0);
   const profileMenuTriggerWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -34,10 +37,6 @@ export function Navbar({ user, logoutAction }: NavbarProps) {
   const profileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstProfileMenuItemRef = useRef<HTMLAnchorElement | null>(null);
   const pathname = usePathname();
-
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -130,13 +129,9 @@ export function Navbar({ user, logoutAction }: NavbarProps) {
   }, [isProfileMenuOpen]);
 
   useEffect(() => {
-    if (!user) {
-      setUnreadCounts(null);
-      return;
-    }
-
+    if (!user) return;
+    const userId = user.id;
     let isActive = true;
-    setUnreadCounts(null);
 
     async function loadUnreadCounts() {
       try {
@@ -152,7 +147,7 @@ export function Navbar({ user, logoutAction }: NavbarProps) {
         const data = (await response.json()) as { messagesUnreadCount: number; activityUnreadCount: number };
 
         if (isActive) {
-          setUnreadCounts(data);
+          setUnreadCounts({ ...data, userId });
         }
       } catch {
         // Ignore transient badge refresh failures.
@@ -287,7 +282,7 @@ export function Navbar({ user, logoutAction }: NavbarProps) {
             href="/chats"
           >
             <MessageCircleMore className="h-4.5 w-4.5" />
-            <UnreadBadge count={unreadCounts?.messagesUnreadCount ?? 0} max={9} />
+            <UnreadBadge count={unreadForUser?.messagesUnreadCount ?? 0} max={9} />
           </Link>
           <Link
             aria-label="Activity"
@@ -299,7 +294,7 @@ export function Navbar({ user, logoutAction }: NavbarProps) {
             href="/activity"
           >
             <Heart className="h-4.5 w-4.5" />
-            <UnreadBadge count={unreadCounts?.activityUnreadCount ?? 0} max={99} />
+            <UnreadBadge count={unreadForUser?.activityUnreadCount ?? 0} max={99} />
           </Link>
           <div className="relative" ref={profileMenuTriggerWrapperRef}>
             <button

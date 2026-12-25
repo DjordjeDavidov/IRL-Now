@@ -1,0 +1,912 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const test = require("node:test");
+const ts = require("typescript");
+
+const root = path.resolve(__dirname, "..");
+function load(file, mocks = {}) {
+  const source = fs.readFileSync(path.join(root, file), "utf8");
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(code, {
+    exports,
+    Buffer,
+    Error,
+    TextEncoder,
+    URL,
+    process: mocks.process ?? { env: {} },
+    require(name) {
+      if (name in mocks) return mocks[name];
+      if (name === "server-only") return {};
+      if (name === "@/lib/auth/config") return { isSupabaseAuthEnabled: () => false };
+      throw new Error(`Unexpected dependency: ${name}`);
+    },
+  }, { filename: file });
+  return exports;
+}
+
+const projections = load("lib/user-projections.ts");
+const privateFields = {
+  password_hash: "synthetic-credential-marker",
+  session_token: "synthetic-session-marker",
+  reset_token: "synthetic-reset-marker",
+  role: "ADMIN", status: "SUSPENDED", email_verified: true,
+  verification_status: "VERIFIED", future_security_field: "synthetic-future-marker",
+};
+const profile = {
+  full_name: "Synthetic Person", bio: "Test biography", avatar_url: null,
+  cover_url: null, city: "Test City", country: "Test Country",
+  social_mode: "JUST_CHAT", profile_visibility: "PUBLIC",
+  avatar_path: "private-storage-path", ...privateFields,
+};
+const rawUser = {
+  id: "synthetic-user-id", username: "synthetic_person", email: "synthetic@example.invalid",
+  created_at: new Date("2026-01-01"), ...privateFields, profiles: profile, profile,
+  communities: [{ id: "community-id", name: "Test community" }],
+  community_members: [], activities: [], activity_participants: [],
+  user_languages: [{ language_id: "language-id", ...privateFields }],
+  user_interests: [{ interest_id: "interest-id", ...privateFields }],
+  user_vibe_tags: [{ vibe_tag_id: "vibe-id", ...privateFields }],
+  user_activity_preferences: [{ category_id: "category-id", ...privateFields }],
+};
+
+// Emulate Prisma's select contract without connecting to any database.
+function selectRecord(record, select) {
+  if (record == null) return record;
+  if (Array.isArray(record)) return record.map(item => selectRecord(item, select));
+  return Object.fromEntries(Object.entries(select).map(([key, value]) => [
+    key, value === true ? record[key] : selectRecord(record[key], value.select),
+  ]));
+}
+function assertSafe(value, allowEmail = false) {
+  if (!value || typeof value !== "object") return;
+  for (const [key, child] of Object.entries(value)) {
+    assert.ok(!(key in privateFields), `Forbidden field: ${key}`);
+    assert.notEqual(key, "avatar_path");
+    if (!allowEmail) assert.notEqual(key, "email");
+    assertSafe(child, allowEmail);
+  }
+}
+
+test("public and current-user query allowlists exclude security fields recursively", () => {
+  const publicUser = selectRecord(rawUser, { ...projections.publicUserSelect, profiles: { select: projections.publicProfileSelect } });
+  assertSafe(publicUser);
+  assert.deepEqual(Object.keys(publicUser).sort(), ["created_at", "id", "profiles", "username"]);
+  const current = selectRecord(rawUser, projections.currentUserSelect);
+  assertSafe(current, true);
+  assert.equal(current.id, rawUser.id);
+  assert.equal(current.email, rawUser.email);
+  assert.equal(current.communities[0].id, "community-id");
+});
+
+test("client DTOs drop unexpected fields even when given an overfetched synthetic user", () => {
+  for (const name of ["toNavbarUser", "toProfileSetupUser", "toEditProfileUser", "toActivityViewer", "toPostComposerUser"]) {
+    const dto = projections[name](rawUser);
+    assertSafe(dto);
+    assertSafe(JSON.parse(JSON.stringify(dto)));
+    assert.equal(dto.username, rawUser.username);
+  }
+  const navbar = projections.toNavbarUser(rawUser);
+  assert.deepEqual(Object.keys(navbar).sort(), ["id", "profile", "username"]);
+  assert.deepEqual(Object.keys(navbar.profile).sort(), ["avatar_url", "full_name"]);
+  const settings = projections.toSettingsUser(rawUser);
+  assertSafe(settings, true);
+  assert.equal(settings.email, rawUser.email);
+  assert.equal(settings.user_interests[0].interest_id, "interest-id");
+  assert.equal(settings.profile.profile_visibility, "PUBLIC");
+});
+
+test("incomplete profiles remain null in every client projection", () => {
+  for (const name of ["toNavbarUser", "toProfileSetupUser", "toSettingsUser", "toEditProfileUser", "toActivityViewer"]) {
+    assert.equal(projections[name]({ ...rawUser, profiles: null, profile: null }).profile, null);
+  }
+});
+
+function authModule(sessionId, record) {
+  let queried = false;
+  const auth = load("server/auth.ts", {
+    "@/lib/user-projections": projections,
+    "@/lib/session": { getSessionUserId: async () => sessionId },
+    "next/navigation": { redirect: destination => { throw new Error(`redirect:${destination}`); } },
+    "@/lib/prisma": { prisma: { users: { findUnique: async args => {
+      queried = true;
+      assert.equal(args.where.id, sessionId);
+      assert.equal(args.where.status, "ACTIVE");
+      assert.equal(args.select, projections.currentUserSelect);
+      assert.equal(args.include, undefined);
+      return selectRecord(record, args.select);
+    } } } },
+  });
+  return { auth, queried: () => queried };
+}
+
+test("auth helpers return safe users and preserve authenticated identity/profile alias", async () => {
+  const { auth } = authModule(rawUser.id, rawUser);
+  const user = await auth.getCurrentUserOrRedirect();
+  assertSafe(user, true);
+  assert.equal(user.id, rawUser.id);
+  assert.equal(user.profile.full_name, profile.full_name);
+  const incomplete = await authModule(rawUser.id, { ...rawUser, profiles: null }).auth.getCurrentUserOrRedirect();
+  assert.equal(incomplete.profile, null);
+});
+
+test("missing sessions and deleted users retain login redirects", async () => {
+  const missing = authModule(null, rawUser);
+  assert.equal(await missing.auth.getCurrentUser(), null);
+  assert.equal(missing.queried(), false);
+  await assert.rejects(missing.auth.getCurrentUserOrRedirect(), /redirect:\/login/);
+  const deleted = authModule(rawUser.id, null);
+  await assert.rejects(deleted.auth.getCurrentUserOrRedirect(), /redirect:\/login/);
+});
+
+function credentialActions({ complete = true, valid = true, unavailable = false, unconfigured = false, concurrent = false, failQuery = false } = {}) {
+  const sessions = [];
+  let writes = 0;
+  const actions = load("actions/auth.ts", {
+    bcrypt: {
+      compare: async (input, stored) => {
+        assert.equal(input, "synthetic-input");
+        if (unavailable) assert.ok(stored.startsWith("$2b$10$"));
+        else assert.equal(stored, privateFields.password_hash);
+        return valid;
+      },
+      hash: async (input, cost) => {
+        assert.equal(input, "synthetic-input");
+        assert.equal(cost, 10);
+        return privateFields.password_hash;
+      },
+    },
+    "@/lib/prisma-generated": { Prisma: { PrismaClientKnownRequestError: class extends Error {} } },
+    "next/navigation": { redirect: destination => { throw new Error(`redirect:${destination}`); } },
+    "@/lib/session": {
+      requireSessionConfiguration: () => { if (unconfigured) throw new Error("internal config detail"); },
+      createSession: async (id, hash) => {
+        assert.equal(hash, privateFields.password_hash);
+        sessions.push(id);
+      },
+    },
+    "@/server/auth": { getCurrentUserOrRedirect: async () => ({ id: rawUser.id }) },
+    "@/lib/validation": Object.fromEntries(["registerSchema", "loginSchema", "passwordChangeSchema"].map(name => [
+      name, { safeParse: data => ({ success: true, data }) },
+    ])),
+    "@/lib/prisma": { prisma: { users: {
+      findUnique: async args => {
+        assert.ok(args.select);
+        assert.equal(args.include, undefined);
+        assert.equal(args.where.status, "ACTIVE");
+        if (failQuery) throw new Error("internal database detail");
+        if (unavailable) return null;
+        return selectRecord({ ...rawUser, profiles: complete ? profile : null }, args.select);
+      },
+      create: async args => {
+        assert.equal(args.data.email, "synthetic@example.invalid");
+        assert.equal(args.data.username, "synthetic_person");
+        assert.equal(args.data.password_hash, privateFields.password_hash);
+        writes++;
+        return selectRecord(rawUser, args.select);
+      },
+      updateMany: async args => {
+        assert.equal(args.where.id, rawUser.id);
+        assert.equal(args.where.status, "ACTIVE");
+        assert.equal(args.where.password_hash, privateFields.password_hash);
+        assert.equal(args.data.password_hash, privateFields.password_hash);
+        if (concurrent) return { count: 0 };
+        writes++;
+        return { count: 1 };
+      },
+    } } },
+  });
+  const form = { get: name => ({
+    email: "Synthetic@example.invalid", username: "Synthetic_Person",
+    password: "synthetic-input", current_password: "synthetic-input", new_password: "synthetic-input",
+  })[name] };
+  return { actions, form, sessions, writes: () => writes };
+}
+
+test("credential verification preserves login/onboarding destinations without returning credentials", async () => {
+  for (const complete of [true, false]) {
+    const { actions, form, sessions } = credentialActions({ complete });
+    await assert.rejects(actions.loginAction({}, form), new RegExp(`redirect:/${complete ? "home" : "onboarding"}`));
+    assert.deepEqual(sessions, [rawUser.id]);
+  }
+  const failed = credentialActions({ valid: false });
+  const result = await failed.actions.loginAction({}, failed.form);
+  assertSafe(result);
+  assert.equal(result.message, "Unable to sign in with those credentials.");
+  assert.equal(failed.sessions.length, 0);
+});
+
+test("registration preserves normalization, session identity and onboarding redirect", async () => {
+  const { actions, form, sessions, writes } = credentialActions();
+  await assert.rejects(actions.registerAction({}, form), /redirect:\/onboarding/);
+  assert.deepEqual(sessions, [rawUser.id]);
+  assert.equal(writes(), 1);
+});
+
+test("password changes require server verification and return only form status", async () => {
+  for (const valid of [true, false]) {
+    const { actions, form, writes } = credentialActions({ valid });
+    const result = await actions.changePasswordAction({}, form);
+    assertSafe(result);
+    assert.equal(result.success, valid);
+    assert.equal(writes(), valid ? 1 : 0);
+  }
+});
+
+function sourceFiles() {
+  return ["app", "actions", "server", "lib", "components"].flatMap(directory =>
+    fs.readdirSync(path.join(root, directory), { recursive: true })
+      .filter(file => /\.tsx?$/.test(file))
+      .map(file => `${directory}/${file.replaceAll("\\", "/")}`));
+}
+
+test("all user reads and nested user relations use explicit selections", () => {
+  for (const file of sourceFiles()) {
+    const source = fs.readFileSync(path.join(root, file), "utf8");
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    function checkSelection(object) {
+      assert.ok(ts.isObjectLiteralExpression(object), `Nonliteral user read in ${file}`);
+      const fields = object.properties.map(p => p.name?.getText(tree));
+      assert.ok(fields.includes("select"), `Missing user select in ${file}`);
+      assert.ok(!fields.includes("include"), `Broad user include in ${file}`);
+    }
+    function visit(node) {
+      if (ts.isCallExpression(node) && /(?:prisma|tx)\.users\.find(?:Unique|First|Many)(?:OrThrow)?$/.test(node.expression.getText(tree))) {
+        checkSelection(node.arguments[0]);
+      }
+      if (ts.isPropertyAssignment(node) && /^users(?:_|$)/.test(node.name.getText(tree))) {
+        if (node.initializer.kind === ts.SyntaxKind.TrueKeyword) assert.fail(`Unbounded user relation in ${file}`);
+        if (ts.isObjectLiteralExpression(node.initializer) && node.initializer.properties.some(p => p.name?.getText(tree) === "include")) {
+          assert.fail(`Unbounded nested user read in ${file}`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(tree);
+    if (!["actions/auth.ts", "lib/session.ts", "lib/auth/identity.ts"].includes(file)) {
+      assert.ok(!source.includes("password_hash"), `Credential access outside server auth modules: ${file}`);
+    }
+    if (source.startsWith('"use client"')) {
+      assert.ok(!/from ["'](?:bcrypt|@\/lib\/(?:prisma|session)|@\/server\/auth)["']/.test(source), `Server dependency in ${file}`);
+    }
+    if (file.startsWith("app/")) assert.ok(!/\b(?:user|currentUser)=\{currentUser\}/.test(source), `Unprojected account prop: ${file}`);
+  }
+  for (const file of ["server/auth.ts", "lib/prisma.ts", "lib/session.ts"]) {
+    assert.match(fs.readFileSync(path.join(root, file), "utf8"), /import "server-only"/);
+  }
+});
+const { randomBytes, createHmac } = require('node:crypto');
+const sessionAccountId = '9cf61290-b2b3-46f8-830f-3ab62805f732';
+
+function sessionFixture() {
+  const env = { SESSION_SECRET: randomBytes(32).toString('hex'), NODE_ENV: 'production' };
+  const state = { token: undefined, options: undefined, status: 'ACTIVE', hash: 'synthetic-original', reads: 0 };
+  const session = load('lib/session.ts', {
+    'node:crypto': require('node:crypto'),
+    process: { env },
+    'next/headers': { cookies: async () => ({
+      get: () => state.token === undefined ? undefined : { value: state.token },
+      set: (name, value, options) => {
+        assert.equal(name, 'syncup_session');
+        state.token = value;
+        state.options = options;
+      },
+      delete: name => {
+        assert.equal(name, 'syncup_session');
+        state.token = undefined;
+      },
+    }) },
+    '@/lib/prisma': { prisma: { users: { findUnique: async ({ where, select }) => {
+      state.reads++;
+      assert.equal(where.id, sessionAccountId);
+      assert.equal(where.status, 'ACTIVE');
+      assert.deepEqual(Object.keys(select), ['password_hash']);
+      return state.status === where.status ? { password_hash: state.hash } : null;
+    } } } },
+  });
+  function signed(text) {
+    const value = Buffer.from(text).toString('base64url');
+    const digest = createHmac('sha256', Buffer.from(env.SESSION_SECRET, 'hex'))
+      .update(JSON.stringify(['session-v2', value])).digest('base64url');
+    return `${value}.${digest}`;
+  }
+  return { session, state, env, signed };
+}
+
+test('session issuance requires a dedicated key and verification fails closed without it', async () => {
+  const { session, state, env } = sessionFixture();
+  await session.createSession(sessionAccountId, state.hash);
+  assert.equal(await session.getSessionUserId(), sessionAccountId);
+  for (const badSecret of [undefined, 'short', 'z'.repeat(64), env.SESSION_SECRET + '\n']) {
+    env.SESSION_SECRET = badSecret;
+    env.SUPABASE_SERVICE_ROLE_KEY = randomBytes(32).toString('hex');
+    await assert.rejects(session.createSession(sessionAccountId, state.hash), /dedicated/);
+    assert.equal(await session.getSessionUserId(), null);
+  }
+  env.SESSION_SECRET = env.SUPABASE_SERVICE_ROLE_KEY;
+  await assert.rejects(session.createSession(sessionAccountId, state.hash), /dedicated/);
+});
+
+test('malformed, tampered, expired and old-format cookies fail before account lookup', async () => {
+  const { session, state, signed } = sessionFixture();
+  await session.createSession(sessionAccountId, state.hash);
+  const valid = state.token;
+  const payload = JSON.parse(Buffer.from(valid.split('.')[0], 'base64url').toString());
+  for (const invalid of [
+    '', 'invalid', valid + '.extra', valid + '\n', 'x' + valid.slice(1), signed('{'), signed('null'),
+    signed(JSON.stringify({ userId: sessionAccountId, exp: payload.exp })),
+    ...[
+      { exp: Date.now() - 1000 }, { exp: Date.now() + 8 * 86400000 }, { exp: 'never' },
+      { userId: 'bad-id' }, { credential: 42 },
+    ].map(patch => signed(JSON.stringify({ ...payload, ...patch }))),
+  ]) {
+    state.token = invalid;
+    assert.equal(await session.getSessionUserId(), null);
+  }
+  assert.equal(state.reads, 0);
+});
+
+test('sessions reject missing and suspended accounts and revoke on credential change', async () => {
+  const { session, state } = sessionFixture();
+  await session.createSession(sessionAccountId, state.hash);
+  const previous = state.token;
+  for (const status of ['SUSPENDED', undefined]) {
+    state.status = status;
+    assert.equal(await session.getSessionUserId(), null);
+  }
+  state.status = 'ACTIVE';
+  state.hash = 'synthetic-replacement';
+  assert.equal(await session.getSessionUserId(), null);
+  await session.createSession(sessionAccountId, state.hash);
+  assert.notEqual(state.token, previous);
+  assert.equal(await session.getSessionUserId(), sessionAccountId);
+  assert.deepEqual({ ...state.options }, { httpOnly: true, sameSite: 'lax', secure: true, path: '/', maxAge: 604800 });
+  await session.destroySession();
+  assert.equal(state.token, undefined);
+  assert.equal(await session.getSessionUserId(), null);
+});
+
+test('login errors hide account existence and internal failures', async () => {
+  const rejected = credentialActions({ valid: false });
+  const missing = credentialActions({ unavailable: true });
+  const failed = credentialActions({ failQuery: true });
+  const result = await rejected.actions.loginAction({}, rejected.form);
+  assert.equal((await missing.actions.loginAction({}, missing.form)).message, result.message);
+  assert.equal((await failed.actions.loginAction({}, failed.form)).message, 'Sign-in is temporarily unavailable.');
+  assert.equal(missing.sessions.length, 0);
+  const unconfigured = credentialActions({ unconfigured: true });
+  await unconfigured.actions.registerAction({}, unconfigured.form);
+  assert.equal(unconfigured.writes(), 0);
+});
+
+test('a concurrent password update cannot overwrite newer credentials or issue a session', async () => {
+  const attempt = credentialActions({ concurrent: true });
+  const result = await attempt.actions.changePasswordAction({}, attempt.form);
+  assert.equal(result.message, 'Unable to update your password.');
+  assert.equal(attempt.writes(), 0);
+  assert.equal(attempt.sessions.length, 0);
+});
+
+test('protected API handlers reject requests before accessing data when the session is rejected', async () => {
+  const { session, state } = sessionFixture();
+  await session.createSession(sessionAccountId, state.hash);
+  const unexpected = () => { throw new Error('Unauthorized API accessed application data'); };
+  const mocks = {
+    'next/server': { NextResponse: { json: (_body, options) => ({ status: options?.status ?? 200 }) } },
+    'zod': { z: require('zod').z },
+    '@/lib/session': session,
+    '@/lib/prisma': { prisma: new Proxy({}, { get: unexpected }) },
+    '@/lib/prisma-generated': {},
+    '@/lib/user-projections': projections,
+    '@/server/content-access': load('server/content-access.ts'),
+    '@/lib/ai/services/ai-search': { runAiSearch: unexpected },
+    '@/server/direct-messages': {
+      searchDirectMessageUsers: unexpected, markCommunityChatAsRead: unexpected, markDirectThreadAsRead: unexpected,
+    },
+    '@/server/queries': { getUnreadNavCounts: unexpected },
+  };
+  for (const [path, method] of [
+    ['search', 'GET'], ['ai-search', 'POST'], ['chats/read', 'POST'],
+    ['chats/users', 'GET'], ['nav-counts', 'GET'], ['notifications', 'POST'],
+  ]) {
+    const route = load('app/api/' + path + '/route.ts', mocks);
+    for (const status of ['SUSPENDED', undefined]) {
+      state.status = status;
+      assert.equal((await route[method]({ json: unexpected })).status, 401, path);
+    }
+  }
+});
+
+const access = load('server/content-access.ts');
+const viewer = 'viewer';
+const activeUser = (overrides = {}) => ({
+  id: 'host', status: 'ACTIVE', profiles: { profile_visibility: 'PUBLIC' },
+  blocks_blocks_blocked_idTousers: [], blocks_blocks_blocker_idTousers: [],
+  follows_follows_follower_idTousers: [], follows_follows_following_idTousers: [], ...overrides,
+});
+
+// Evaluate the small subset of Prisma predicates used by these fixtures.
+function matchesWhere(row, where) {
+  if (!row) return false;
+  return Object.entries(where).every(([key, expected]) => {
+    if (key === 'AND') return expected.every(condition => matchesWhere(row, condition));
+    if (key === 'OR') return expected.some(condition => matchesWhere(row, condition));
+    const actual = row[key];
+    if (expected === null || typeof expected !== 'object') return actual === expected;
+    if ('is' in expected) return matchesWhere(actual, expected.is);
+    if ('some' in expected) return actual.some(value => matchesWhere(value, expected.some));
+    if ('none' in expected) return !actual.some(value => matchesWhere(value, expected.none));
+    if ('in' in expected) return expected.in.includes(actual);
+    if ('gte' in expected) return actual >= expected.gte;
+    if ('not' in expected) return actual !== expected.not;
+    throw new Error(`Unsupported filter for ${key}`);
+  });
+}
+
+function activityFixture(overrides = {}) {
+  return {
+    id: '9cf61290-b2b3-46f8-830f-3ab62805f732', creator_id: 'host', community_id: null,
+    users: activeUser(), communities: null, invite_visibility: 'PUBLIC', status: 'OPEN',
+    start_time: new Date('2099-01-02T12:00:00Z'), max_participants: 8, ...overrides,
+  };
+}
+
+test('access predicates defend private profiles, both block directions, and restricted activity audiences', () => {
+  const privateProfile = activeUser({ profiles: { profile_visibility: 'PRIVATE' } });
+  assert.equal(matchesWhere(privateProfile, access.visibleProfileWhere(viewer)), false);
+  assert.equal(matchesWhere({ ...privateProfile, id: viewer }, access.visibleProfileWhere(viewer)), true);
+  const allowedHost = activeUser({ follows_follows_follower_idTousers: [{ following_id: viewer }] });
+  assert.equal(matchesWhere({ ...allowedHost, profiles: privateProfile.profiles }, access.visibleProfileWhere(viewer)), true);
+  const condition = access.visibleActivityWhere(viewer);
+  const privateCommunity = {
+    owner_id: 'host', users: activeUser(), visibility: 'PRIVATE', community_members: [],
+  };
+  assert.equal(matchesWhere(activityFixture(), condition), true);
+  assert.equal(matchesWhere(activityFixture({ invite_visibility: 'FOLLOWERS_FRIENDS' }), condition), false);
+  assert.equal(matchesWhere(activityFixture({ invite_visibility: 'FOLLOWERS_FRIENDS', users: allowedHost }), condition), true);
+  assert.equal(matchesWhere(activityFixture({ community_id: 'private', communities: privateCommunity }), condition), false);
+  const memberCommunity = { ...privateCommunity, community_members: [{ user_id: viewer }] };
+  assert.equal(matchesWhere(activityFixture({ community_id: 'private', communities: memberCommunity }), condition), true);
+  assert.equal(matchesWhere(activityFixture({ community_id: 'private', communities: memberCommunity, invite_visibility: 'FOLLOWERS_FRIENDS' }), condition), false);
+  assert.equal(matchesWhere(privateCommunity, access.publicCommunityWhere(viewer)), false);
+  for (const badHost of [
+    activeUser({ status: 'SUSPENDED' }),
+    activeUser({ blocks_blocks_blocked_idTousers: [{ blocker_id: viewer }] }),
+    activeUser({ blocks_blocks_blocker_idTousers: [{ blocked_id: viewer }] }),
+  ]) assert.equal(matchesWhere(activityFixture({ users: badHost }), condition), false);
+  const post = { author_id: 'host', users: activeUser(), community_id: null, activity_id: 'linked', invite_visibility: 'PUBLIC' };
+  assert.equal(matchesWhere({ ...post, activities: activityFixture() }, access.visiblePostWhere(viewer)), true);
+  assert.equal(matchesWhere({ ...post, activities: activityFixture({ invite_visibility: 'FOLLOWERS_FRIENDS' }) }, access.visiblePostWhere(viewer)), false);
+});
+
+test('community Upcoming count shares the authorized preview filter and includes future full plans', async () => {
+  const plans = Array.from({ length: 8 }, (_, i) => activityFixture({ id: `a${i}`, start_time: new Date(2099, 0, 11 - i), status: i ? 'OPEN' : 'FULL' }));
+  plans.push(activityFixture({ status: 'CANCELLED' }), activityFixture({ start_time: new Date(2000, 0, 1) }), activityFixture({ invite_visibility: 'FOLLOWERS_FRIENDS' }));
+  const emptyModules = Object.fromEntries([
+    'prisma-generated', 'community-categories', 'utils', 'user-match', 'trust-safety', 'meetup-feedback-store',
+  ].map(name => [`@/lib/${name}`, {}]));
+  for (const name of ['chat-read-state','direct-messages','message-interaction-schema']) emptyModules[`@/server/${name}`] = {};
+  const queries = load('server/queries.ts', {
+    ...emptyModules, '@/lib/user-projections': projections, '@/server/content-access': access,
+    '@/lib/prisma-generated': { community_visibility: { PUBLIC: 'PUBLIC' } },
+    '@/lib/prisma': { prisma: {
+      communities: { findUnique: async ({ include }) => {
+        assert.equal(include.activities.where, include._count.select.activities.where);
+        assert.equal(include.activities.orderBy[0].start_time, 'asc');
+        const eligible = plans.filter(plan => matchesWhere(plan, include.activities.where)).sort((a, b) => a.start_time - b.start_time);
+        return { id: 'group', visibility: 'PUBLIC', community_members: [], activities: eligible.slice(0, include.activities.take), _count: { activities: eligible.length } };
+      } },
+      posts: { findMany: async () => [] },
+    } },
+  });
+  const before = await queries.getCommunityPageData(viewer, 'group');
+  assert.equal(before.community._count.activities, 8);
+  assert.equal(before.community.activities.length, 6);
+  assert.equal(before.community.activities[0].id, 'a7');
+  plans[7].status = 'CANCELLED';
+  assert.equal((await queries.getCommunityPageData(viewer, 'group')).community._count.activities, 7);
+  plans.splice(0);
+  assert.equal((await queries.getCommunityPageData(viewer, 'group')).community._count.activities, 0);
+});
+
+function participationFixture(activity = activityFixture()) {
+  const members = new Set([activity.creator_id]);
+  let queue = Promise.resolve();
+  const model = load('server/activity-participation.ts', {
+    '@/server/content-access': access,
+    '@/lib/prisma': { prisma: { $transaction: async (run, options) => {
+      assert.equal(options.isolationLevel, 'ReadCommitted');
+      let unlock;
+      let locked = false;
+      const tx = {
+        $queryRaw: async (sql, id) => {
+          assert.match(sql.join('?'), /FOR UPDATE/);
+          assert.equal(id, activity.id);
+          const previous = queue;
+          queue = new Promise(resolve => { unlock = resolve; });
+          await previous;
+          locked = true;
+        },
+        activities: {
+          findFirst: async ({ where, select }) => {
+            assert.ok(locked);
+            const id = select.activity_participants.where.user_id;
+            return matchesWhere(activity, where) ? {
+              ...activity, activity_participants: members.has(id) ? [{ user_id: id }] : [],
+              _count: { activity_participants: members.size },
+            } : null;
+          },
+          update: async ({ data }) => { assert.ok(locked); activity.status = data.status; },
+        },
+        activity_participants: {
+          create: async ({ data }) => { assert.ok(locked); assert.equal(members.has(data.user_id), false); members.add(data.user_id); },
+          delete: async ({ where }) => { assert.ok(locked); members.delete(where.activity_id_user_id.user_id); },
+        },
+      };
+      try { return await run(tx); } finally { unlock?.(); }
+    } } },
+  });
+  return { activity, members, change: (id, intent) => model.changeActivityParticipation(id, activity.id, intent) };
+}
+
+test('join/leave counts confirmed rows, rejects duplicates and serializes contenders for the final place', async () => {
+  const { activity, members, change } = participationFixture();
+  assert.equal(members.size, 1);
+  assert.equal((await change('person-1', 'join')).status, 'success');
+  assert.equal(members.size, 2);
+  assert.equal((await change('person-1', 'join')).status, 'error');
+  assert.equal(members.size, 2);
+  const outcomes = await Promise.all(Array.from({ length: 12 }, (_, index) => change(`contender-${index}`, 'join')));
+  assert.equal(outcomes.filter(outcome => outcome.status === 'success').length, 6);
+  assert.equal(members.size, 8);
+  assert.equal(activity.status, 'FULL');
+  assert.equal((await change('person-1', 'leave')).status, 'success');
+  assert.equal(members.size, 7);
+  assert.equal(activity.status, 'OPEN');
+  assert.equal((await change(activity.creator_id, 'leave')).status, 'error');
+  activity.status = 'CANCELLED';
+  assert.equal((await change('late', 'join')).status, 'error');
+});
+
+test('direct participation service denies restricted and blocked plans before any participant write', async () => {
+  for (const plan of [
+    activityFixture({ invite_visibility: 'FOLLOWERS_FRIENDS' }),
+    activityFixture({ users: activeUser({ status: 'SUSPENDED' }) }),
+    activityFixture({ community_id: 'hidden', communities: { users: activeUser(), owner_id: 'host', community_members: [], visibility: 'PRIVATE' } }),
+    activityFixture({ users: activeUser({ blocks_blocks_blocker_idTousers: [{ blocked_id: viewer }] }) }),
+  ]) {
+    const fixture = participationFixture(plan);
+    assert.equal((await fixture.change(viewer, 'join')).status, 'error');
+    assert.equal(fixture.members.size, 1);
+  }
+});
+
+test('activity and invitation feed cards use the supplied confirmed count without adding the organizer', () => {
+  const { mapPostRecordToPost } = load('lib/post-mappers.ts');
+  for (const count of [1, 2, 8]) {
+    const post = {
+      users: { id: 'host', username: 'host' }, post_likes: [], post_saves: [], post_comments: [],
+      activities: { ...activityFixture(), _count: { activity_participants: count } },
+    };
+    assert.equal(mapPostRecordToPost({ ...post, post_type: 'ACTIVITY_POST' }, viewer).activityPost.goingCount, count);
+    assert.equal(mapPostRecordToPost({ ...post, post_type: 'INVITE_POST' }, viewer).invite.joinedCount, count);
+  }
+});
+
+test('AI search sends public candidates without viewer context or raw post previews', async () => {
+  let prompt;
+  const privateViewer = {
+    id: viewer, profiles: { profile_visibility: 'PRIVATE', bio: 'viewer-private-marker', city: 'viewer-city-marker' },
+    user_interests: [{ interest_id: 'private', interests: { name: 'viewer-interest-marker' } }],
+  };
+  const candidates = [activityFixture({ title: 'Public plan' }), activityFixture({ title: 'restricted-plan-marker', invite_visibility: 'FOLLOWERS_FRIENDS' })];
+  const query = load('lib/ai/services/ai-search.ts', {
+    process: { env: { GEMINI_API_KEY: 'synthetic-provider-key' } },
+    'zod': { z: require('zod').z },
+    '@google/genai': {
+      GoogleGenAI: class {
+        models = { generateContent: async input => { prompt = input.contents; return { text: '{"results":[]}' }; } };
+      },
+      Type: { OBJECT: 'OBJECT', ARRAY: 'ARRAY', STRING: 'STRING', NUMBER: 'NUMBER' },
+    },
+    '@/lib/prisma-generated': { activity_status: { OPEN: 'OPEN' }, community_visibility: { PUBLIC: 'PUBLIC' }, invite_visibility: { PUBLIC: 'PUBLIC' }, profile_visibility: { PUBLIC: 'PUBLIC' } },
+    '@/lib/community-categories': {}, '@/lib/user-match': {},
+    '@/lib/user-projections': projections, '@/server/content-access': access,
+    '@/lib/prisma': { prisma: {
+      users: { findUnique: async () => privateViewer, findMany: async () => [] },
+      communities: { findMany: async () => [] },
+      activities: { findMany: async ({ where }) => candidates.filter(activity => matchesWhere(activity, where)).map(activity => ({
+        ...activity, _count: { activity_participants: 1 },
+      })) },
+    } },
+  });
+  await query.runAiSearch(viewer, 'Any upcoming plans?');
+  assert.match(prompt, /Public plan/);
+  assert.doesNotMatch(prompt, /viewer-private-marker|viewer-city-marker|viewer-interest-marker|restricted-plan-marker|recentPublicPosts/);
+});
+
+test('AI search API returns a generic error when its provider fails', async () => {
+  const { POST } = load('app/api/ai-search/route.ts', {
+    'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status }) } },
+    'zod': { z: require('zod').z },
+    '@/lib/session': { getSessionUserId: async () => viewer },
+    '@/lib/ai/services/ai-search': { runAiSearch: async () => { throw new Error('synthetic provider detail'); } },
+  });
+  const response = await POST({ json: async () => ({ query: 'Any upcoming plans?' }) });
+  assert.equal(response.status, 500);
+  assert.equal(response.body.error, 'AI Search is unavailable right now.');
+});
+
+const syntheticIdentity = { id: "synthetic-auth-id", email: "Person@Example.invalid", email_confirmed_at: "2026-01-01" };
+const syntheticAppUser = { id: "retained-app-id", status: "ACTIVE", profiles: { full_name: "Synthetic Person" } };
+const providerConfig = { origin: "https://irl.example.invalid", url: "https://provider.example.invalid", key: "synthetic" };
+const mockRedirect = url => { throw new Error(`redirect:${url}`); };
+
+function identityModule(users, verified, compare = async () => false) {
+  return load("lib/auth/identity.ts", {
+    bcrypt: { compare },
+    "node:crypto": { randomUUID: () => "00000000-0000-4000-8000-000000000001" },
+    "@/lib/prisma": { prisma: { users } },
+    "./supabase-server": { verifiedSupabaseUser: async () => verified },
+  });
+}
+
+test("confirmed identities keep the linked app ID and route by account status and onboarding", async () => {
+  let account = syntheticAppUser;
+  const identity = identityModule({ findUnique: async ({ where }) => {
+    assert.equal(where.supabase_auth_id, syntheticIdentity.id);
+    return account;
+  } });
+  assert.equal(await identity.resolveVerifiedIdentity({ ...syntheticIdentity, email_confirmed_at: undefined }), "/login?notice=unavailable");
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/home");
+  account = { ...account, profiles: null };
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/onboarding");
+  account = { ...account, status: "SUSPENDED" };
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/login?notice=unavailable");
+});
+
+test("matching email never links automatically or duplicates an already-linked account", async () => {
+  let match = { status: "ACTIVE", supabase_auth_id: null };
+  const identity = identityModule({ findUnique: async ({ where }) => {
+    if (where.supabase_auth_id) return null;
+    assert.equal(where.email, syntheticIdentity.email.toLowerCase());
+    return match;
+  } });
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/auth/link");
+  match = { ...match, supabase_auth_id: "other-provider-id" };
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/login?notice=unavailable");
+  match = { status: "SUSPENDED", supabase_auth_id: null };
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/login?notice=unavailable");
+});
+
+test("new verified identities provision a single app user and concurrent provisioning rereads the match", async () => {
+  let creates = 0;
+  let reads = 0;
+  const identity = identityModule({
+    findUnique: async ({ where }) => where.supabase_auth_id && ++reads === 3 ? syntheticAppUser : null,
+    create: async ({ data, select }) => {
+      assert.equal(data.supabase_auth_id, syntheticIdentity.id);
+      assert.equal(data.email, syntheticIdentity.email.toLowerCase());
+      assert.equal(data.password_hash, "supabase-managed");
+      assert.match(data.username, /^member_/);
+      assert.equal(data.id, undefined);
+      assert.equal(select.id, true);
+      if (++creates === 2) throw Object.assign(new Error("synthetic uniqueness conflict"), { code: "P2002" });
+      return { id: "provisioned-id" };
+    },
+  });
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/onboarding");
+  assert.equal(await identity.resolveVerifiedIdentity(syntheticIdentity), "/home");
+});
+
+test("legacy claims require the existing password and a conditional link preserving the app ID", async () => {
+  let changes = 0;
+  let writeCount = 0;
+  const identity = identityModule({
+    findUnique: async ({ where }) => {
+      assert.equal(where.email, syntheticIdentity.email.toLowerCase());
+      assert.equal(where.status, "ACTIVE");
+      assert.equal(where.AND[0].supabase_auth_id, null);
+      return { ...syntheticAppUser, password_hash: "synthetic-marker" };
+    },
+    updateMany: async ({ where, data }) => {
+      changes++;
+      assert.equal(where.id, syntheticAppUser.id);
+      assert.equal(where.status, "ACTIVE");
+      assert.equal(where.supabase_auth_id, null);
+      assert.equal(where.password_hash, "synthetic-marker");
+      assert.equal(data.id, undefined);
+      assert.equal(data.supabase_auth_id, syntheticIdentity.id);
+      assert.equal(data.password_hash, undefined);
+      return { count: writeCount };
+    },
+  }, null, async (password, stored) => password === "synthetic-proof" && stored === "synthetic-marker");
+  assert.equal(await identity.linkLegacyAccount({ ...syntheticIdentity, email_confirmed_at: undefined }, "synthetic-proof"), null);
+  assert.equal(await identity.linkLegacyAccount(syntheticIdentity, "wrong"), null);
+  assert.equal(changes, 0);
+  assert.equal(await identity.linkLegacyAccount(syntheticIdentity, "synthetic-proof"), null);
+  writeCount = 1;
+  assert.equal(await identity.linkLegacyAccount(syntheticIdentity, "synthetic-proof"), "/home");
+  assert.equal(changes, 2);
+});
+
+test("protected identity requires an active link and rejects missing, wrong-subject and stale claims", async () => {
+  let claims;
+  let record = null;
+  const verified = { user: syntheticIdentity, client: { auth: { getClaims: async () => ({ data: claims && { claims } }) } } };
+  const users = { findUnique: async ({ where }) => {
+    assert.equal(where.status, "ACTIVE");
+    assert.equal(where.supabase_auth_id, syntheticIdentity.id);
+    return record;
+  } };
+  assert.equal(await identityModule({}, null).getSupabaseApplicationUserId(), null);
+  const identity = identityModule(users, verified);
+  assert.equal(await identity.getSupabaseApplicationUserId(), null);
+  record = { id: syntheticAppUser.id, auth_tokens_valid_after: new Date(2000) };
+  assert.equal(await identity.getSupabaseApplicationUserId(), null);
+  claims = { sub: syntheticIdentity.id, iat: 1 };
+  assert.equal(await identity.getSupabaseApplicationUserId(), null);
+  claims = { sub: "wrong-id", iat: 2 };
+  assert.equal(await identity.getSupabaseApplicationUserId(), null);
+  claims = { sub: syntheticIdentity.id, iat: 2 };
+  assert.equal(await identity.getSupabaseApplicationUserId(), syntheticAppUser.id);
+});
+
+function authRoute(file, server, identity = {}) {
+  return load(file, {
+    "next/server": { NextResponse: { redirect: (url, options) => ({ url, options, cookies: { set(...args) { this.entry = args; } } }) } },
+    "@/lib/auth/config": { authConfig: () => providerConfig, RECOVERY_COOKIE: "test-recovery-cookie" },
+    "@/lib/auth/supabase-server": server,
+    "@/lib/auth/identity": identity,
+  });
+}
+
+test("OAuth cancellation and malformed exchanges use fixed destinations without provider diagnostics", async () => {
+  let calls = 0;
+  const route = authRoute("app/auth/callback/route.ts", {
+    serverAuthClient: async () => ({ auth: { exchangeCodeForSession: async () => {
+      calls++;
+      return { error: { message: "synthetic private diagnostic" }, data: { session: null } };
+    } } }),
+  });
+  const request = query => ({ nextUrl: new URL(`https://wrong-host.invalid/auth/callback${query}`) });
+  const cancelled = await route.GET(request("?from=register&error=access_denied&next=https://wrong-host.invalid/"));
+  assert.equal(cancelled.url.href, providerConfig.origin + "/register?notice=cancelled");
+  assert.equal(cancelled.options.headers["Cache-Control"], "private, no-store");
+  assert.equal(calls, 0);
+  assert.equal((await route.GET(request("?from=register"))).url.pathname, "/register");
+  const failed = await route.GET(request("?from=/external&code=synthetic"));
+  assert.equal(failed.url.href, providerConfig.origin + "/login?notice=oauth");
+  assert.equal(calls, 1);
+});
+
+test("SSR refresh forwards refreshed cookies to the request and browser without cache reuse", async () => {
+  const current = new Map([["synthetic-auth-cookie", "old"]]);
+  const cookieOptions = { httpOnly: true, secure: true, sameSite: "lax" };
+  const route = load("proxy.ts", {
+    "@/lib/auth/config": { authConfig: () => providerConfig, AUTH_COOKIE: "synthetic-auth-cookie", isAuthCookie: name => name === "synthetic-auth-cookie" },
+    "@supabase/ssr": { createServerClient: (_url, _key, { cookies, cookieOptions: options }) => {
+      assert.equal(options.httpOnly, true);
+      assert.equal(options.secure, true);
+      assert.equal(cookies.getAll()[0].value, "old");
+      return { auth: { getClaims: async () => cookies.setAll([
+        { name: "synthetic-auth-cookie", value: "refreshed", options: cookieOptions },
+      ], { "Cache-Control": "no-store" }) } };
+    } },
+    "next/server": { NextResponse: { next: () => ({ headers: new Map(), cookies: new Map() }) } },
+  });
+  const response = await route.proxy({ cookies: {
+    getAll: () => Array.from(current, ([name, value]) => ({ name, value })),
+    set: (name, value) => current.set(name, value),
+  } });
+  assert.equal(current.get("synthetic-auth-cookie"), "refreshed");
+  assert.equal(response.cookies.get("synthetic-auth-cookie"), "refreshed");
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+});
+
+test("recovery confirmation stages an HTTP-only token for POST without verifying on GET", async () => {
+  const route = authRoute("app/auth/confirm/route.ts", {});
+  const request = query => ({ nextUrl: new URL(`${providerConfig.origin}/auth/confirm${query}`) });
+  const invalid = await route.GET(request("?type=recovery&token_hash=wrong"));
+  assert.equal(invalid.url.href, providerConfig.origin + "/reset-password?notice=expired");
+  const staged = await route.GET(request("?type=recovery&token_hash=synthetic-token-marker-123456"));
+  assert.equal(staged.url.href, providerConfig.origin + "/reset-password");
+  assert.equal(staged.options.headers["Referrer-Policy"], "no-referrer");
+  const [name, , options] = staged.cookies.entry;
+  assert.equal(name, "test-recovery-cookie");
+  assert.equal(options.httpOnly, true);
+  assert.equal(options.secure, true);
+  assert.equal(options.maxAge, 900);
+});
+
+test("email verification requires a confirmed identity and leaves an existing browser session alone", async () => {
+  let signedIn = true;
+  const route = authRoute("app/auth/confirm/route.ts", {
+    verifiedSupabaseUser: async () => signedIn ? { user: syntheticIdentity } : null,
+    serverAuthClient: async () => ({ auth: { verifyOtp: async ({ type }) => {
+      assert.equal(type, "email");
+      signedIn = true;
+      return { data: { session: {} } };
+    } } }),
+  }, { resolveVerifiedIdentity: async user => {
+    assert.equal(user, syntheticIdentity);
+    return "/onboarding";
+  } });
+  const request = { nextUrl: new URL(providerConfig.origin + "/auth/confirm?type=email&token_hash=synthetic-token-marker-123456") };
+  assert.equal((await route.GET(request)).url.href, providerConfig.origin + "/login?notice=signout-first");
+  signedIn = false;
+  assert.equal((await route.GET(request)).url.pathname, "/onboarding");
+});
+
+test("Supabase password login sanitizes errors and only routes after a verified identity", async () => {
+  let allowed = false;
+  const login = load("lib/auth/login.ts", {
+    "next/navigation": { redirect: mockRedirect },
+    "./identity": { resolveVerifiedIdentity: async user => {
+      assert.equal(user, syntheticIdentity);
+      return "/home";
+    } },
+    "./supabase-server": {
+      serverAuthClient: async () => ({ auth: { signInWithPassword: async ({ email }) => {
+        assert.equal(email, syntheticIdentity.email.toLowerCase());
+        return allowed ? { error: null } : { error: { message: "synthetic private diagnostic" } };
+      } } }),
+      verifiedSupabaseUser: async () => ({ user: syntheticIdentity }),
+    },
+  });
+  const invalid = await login.supabaseLogin(syntheticIdentity.email, "synthetic");
+  assert.equal(invalid.message, "Unable to log in. Check your details and confirm your email.");
+  allowed = true;
+  await assert.rejects(login.supabaseLogin(syntheticIdentity.email, "synthetic"), /redirect:\/home/);
+});
+
+test("recovery POST consumes the staged token once and revokes older application sessions", async () => {
+  let staged = true;
+  let valid = false;
+  const operations = [];
+  const zod = require("zod");
+  const validation = load("lib/validation.ts", {
+    zod,
+    "@/lib/prisma-generated": require("@prisma/client"),
+    "@/lib/post-types": load("lib/post-types.ts"),
+  });
+  const action = load("actions/supabase-auth.ts", {
+    zod,
+    "@/lib/validation": validation,
+    "@/lib/auth/config": { RECOVERY_COOKIE: "synthetic-recovery-cookie" },
+    "next/navigation": { redirect: mockRedirect },
+    "next/headers": { cookies: async () => ({
+      get: () => staged ? { value: "synthetic-recovery-marker" } : undefined,
+      delete: () => { staged = false; },
+    }) },
+    "@/lib/auth/identity": { rejectOldAppTokens: async id => {
+      assert.equal(id, syntheticIdentity.id);
+      operations.push("cutoff");
+    } },
+    "@/lib/auth/supabase-server": {
+      recoveryAuthClient: () => ({ auth: {
+        verifyOtp: async ({ type }) => {
+          assert.equal(staged, false);
+          assert.equal(type, "recovery");
+          return valid ? { data: { session: {}, user: syntheticIdentity } } : { error: new Error("synthetic expired diagnostic") };
+        },
+        updateUser: async () => { operations.push("update"); return {}; },
+        signOut: async ({ scope }) => { operations.push(scope); return {}; },
+      } }),
+      endSupabaseSession: async () => { operations.push("cleanup"); },
+    },
+  });
+  const form = { get: () => "Synthetic1!" };
+  await assert.rejects(action.resetPasswordAction({}, form), /redirect:\/reset-password\?notice=expired/);
+  assert.deepEqual(operations, []);
+  valid = true;
+  staged = true;
+  await assert.rejects(action.resetPasswordAction({}, form), /redirect:\/login\?notice=reset/);
+  assert.deepEqual(operations, ["cutoff", "update", "global", "cutoff", "cleanup"]);
+  await assert.rejects(action.resetPasswordAction({}, form), /redirect:\/reset-password\?notice=expired/);
+});
+

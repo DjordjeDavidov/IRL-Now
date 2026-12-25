@@ -127,7 +127,7 @@ export function CommunitiesOverview({
               Your community spaces
             </h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Create new spaces, manage the ones you own, and keep track of the groups you've joined.
+              Create new spaces, manage the ones you own, and keep track of the groups you&apos;ve joined.
             </p>
           </div>
           <div className="flex gap-3">

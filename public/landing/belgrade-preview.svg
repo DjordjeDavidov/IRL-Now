@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 520" preserveAspectRatio="none">
+  <title>Illustrative Belgrade street map</title>
+  <style>
+    .land{fill:#e9e7df}.block{fill:#e1ded6}.park{fill:#c8dfb4}.grove{fill:#b5d5a2}.road{stroke:#fcfbf7}.minor{stroke:#f6f4ee}.artery{stroke:#f1d9ab}.water{fill:#9acee9;stroke:#edf5f4}
+    @media(prefers-color-scheme:dark){.land{fill:#292d31}.block{fill:#22282d}.park{fill:#304731}.grove{fill:#3b583a}.road{stroke:#4c535a}.minor{stroke:#3b4249}.artery{stroke:#72634f}.water{fill:#1b3f61;stroke:#566c7c}}
+  </style>
+  <defs>
+    <pattern id="blocks" width="185" height="141" patternUnits="userSpaceOnUse" patternTransform="rotate(-16)">
+      <path class="block" d="M9 17l28 4 7 25-17 12-20-6zm51-6 43 8 2 34-42-9zm65 51 45 6 5 36-59-8zm-72 9 45 12-4 33-50-6zM4 105l26 5 10 19-28 8z"/>
+      <path class="minor" d="M-8 12l56 1 38 12 72-5 39 8M-8 43l36 9 35-12 48 17 85 2M-3 78l43-10 46 10 54 17 50 1M-8 119l61-5 54 12 41-9 48 8M18-3l-1 25 11 30-7 36 4 54M53-4l-5 17 17 35-11 29-7 64M108 0l-2 45-12 39 14 57m38-141 5 31-13 37 10 49 9 32m18-149-7 35 6 43-3 29 10 34" fill="none" stroke-width="2" stroke-linejoin="round"/>
+    </pattern>
+    <pattern id="groves" width="55" height="46" patternUnits="userSpaceOnUse" patternTransform="rotate(-7)">
+      <path class="grove" d="m1 8 10-4 3 7-8 7zm20 7 8-9 11 2-3 11-11 4zM39 30l10-7 7 10-8 11zm-22 9 7-10 10 5-4 7z" opacity=".48"/>
+    </pattern>
+    <path id="parks" d="M38 0h249l-9 47-58 32-78 3-53-25L0 56V15ZM418 0h291l-51 33-75 39-85 2-70-34ZM0 367l79-41 53 7 44 43-33 41-95 24-48 12Zm846-271 71-50 133 5v135l-63-18-90-13-64-16ZM701 378l55-33 48 12 23 31-5 49-62 16-48-21Zm180-71 72-35 97 13v115l-82 16-46-49ZM251 124l30-27 68-5 35 28-28 36-71 10ZM490 401l61-5 34 47-41 39-44-13ZM0 477l72-25 145-7 44 39-22 36H0Z"/>
+  </defs>
+  <path class="land" d="M0 0h1050v520H0z"/>
+  <path fill="url(#blocks)" d="M0 0h1050v520H0z"/>
+  <use href="#parks" class="park"/>
+  <use href="#parks" fill="url(#groves)"/>
+  <g class="road" fill="none" stroke-width="4" stroke-linecap="round">
+    <path d="M-20 33Q90 47 223 35T431 78 610 113 818 61 1070 12M-18 183q119 54 233 37t191-56 239 11 234-16 175-27M-20 287q110 3 189 9t141-16 152-39 154 32 195-17 252-39M-20 448q136-78 221-60t185 19 181-56 143 13 159 27 190-38M117 532q36-102 99-144t107-125 84-124 119-116M321 536q2-97 63-173t76-138 86-127M547 544q-33-104 62-210t68-206 72-135M746 542q38-73-2-159t41-145 17-145 58-109M944 537q-53-81-56-153t55-146 68-178"/>
+    <path d="M146 526q19-65 118-70t153-62 101-68 109 5 101 48 136 57 198-14M347 116q16 32 28 76t91 61M561 153q-78 26-75 71t-43 84M700 191q-55 18-56 73t-90 81m346-195q-84 43-117 100t-49 118M230 279q22 62 64 86t63 82m-5-174q-24-4-73 11m403 151q-55-28-41-93t43-112" stroke-width="2.5"/>
+  </g>
+  <path class="water" stroke-width="3" d="M-20 71q103 0 158 23t105-12 132-22 126 33 141-16 218-77h210v51q-124-9-209 18t-194 65-165 2-151-29-130 31-127 10L-20 136Zm0 58q94 11 163 76t2 139-165 98v-90q99-31 138-72t-22-85T-20 169Z"/>
+  <path class="park" d="M73 107q46 2 86 21t39 39q-2 15-35 10t-48-25-50-20Z"/>
+  <path class="grove" d="M96 115q40 11 65 29t14 20q-34-11-55-27Z"/>
+  <g fill="none" stroke-linecap="round">
+    <path class="road" stroke-width="6" d="M13 241q82-24 181-14m-86 131 94 33m133-316-21 58M869 59l30-49"/>
+    <path class="artery" stroke-width="2.2" d="M-15 443q123-75 216-55t185 19 181-56 143 13 159 27 188-38M117 523q36-93 99-135t107-125 84-124 119-116M540 524q-18-97 69-190t68-206 72-135M-10 292q92 8 179 4t141-16 152-39 154 32 195-17 252-39"/>
+  </g>
+</svg>

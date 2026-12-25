@@ -1,3 +1,4 @@
+import { toNavbarUser, toPostComposerUser } from "@/lib/user-projections";
 import { redirect } from "next/navigation";
 import { CalendarClock, ImageIcon, Sparkles, Users, Vote } from "lucide-react";
 import {
@@ -72,7 +73,7 @@ export default async function HomePage() {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
         <div className="grid gap-8 py-8 lg:grid-cols-[280px_minmax(0,1fr)]">
           <ExploreSidebar
             people={data.people}
@@ -93,7 +94,7 @@ export default async function HomePage() {
             </section>
 
             <div className="animate-feed-in">
-              <CreatePostCard action={createPostAction} currentUser={currentUser} />
+              <CreatePostCard action={createPostAction} currentUser={toPostComposerUser(currentUser)} />
             </div>
             {feedPosts.length > 0 ? (
               <div className="space-y-5">
@@ -149,7 +150,7 @@ export default async function HomePage() {
                   </div>
                 </div>
                 <div className="animate-feed-in">
-                  <p className="text-sm font-semibold uppercase tracking-[0.24em] text-indigo-300 mb-4">Preview of what you'll see</p>
+                  <p className="text-sm font-semibold uppercase tracking-[0.24em] text-indigo-300 mb-4">Preview of what you&apos;ll see</p>
                 </div>
                 {previewCards.map((card, index) => {
                   const Icon = card.icon;

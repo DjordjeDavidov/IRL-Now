@@ -1,7 +1,9 @@
+import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
 import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
 import { activity_status, community_visibility, invite_visibility, profile_visibility } from "@/lib/prisma-generated";
 import { getCommunityCategoryLabel } from "@/lib/community-categories";
+import { availableUserWhere, publicCommunityWhere, visibleActivityWhere, visiblePostWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
 import { calculateUserMatchScore, type MatchableUser } from "@/lib/user-match";
 
@@ -147,11 +149,12 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
 
   const now = new Date();
 
-  const [viewer, blockedRows, users, communities, activities] = await Promise.all([
+  const [viewer, visibleUsers, communities, activities] = await Promise.all([
     prisma.users.findUnique({
       where: { id: userId },
-      include: {
-        profiles: true,
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
         user_interests: { include: { interests: true } },
         user_vibe_tags: { include: { vibe_tags: true } },
         user_activity_preferences: { include: { activity_categories: true } },
@@ -171,29 +174,21 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
         follows_follows_following_idTousers: { select: { follower_id: true } },
       },
     }),
-    prisma.blocks.findMany({
-      where: {
-        OR: [{ blocker_id: userId }, { blocked_id: userId }],
-      },
-      select: {
-        blocker_id: true,
-        blocked_id: true,
-      },
-    }),
     prisma.users.findMany({
       where: {
         id: { not: userId },
-        status: "ACTIVE",
+        ...availableUserWhere(userId),
         profiles: { is: { profile_visibility: profile_visibility.PUBLIC } },
       },
-      include: {
-        profiles: true,
+      select: {
+        ...publicUserSelect,
+        profiles: { select: publicProfileSelect },
         user_interests: { include: { interests: true } },
         user_vibe_tags: { include: { vibe_tags: true } },
         user_activity_preferences: { include: { activity_categories: true } },
         user_languages: { include: { languages: true } },
         community_members: {
-          where: { communities: { visibility: community_visibility.PUBLIC } },
+          where: { communities: { is: publicCommunityWhere(userId) } },
           select: {
             community_id: true,
             communities: {
@@ -207,16 +202,16 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
           take: 6,
         },
         posts: {
-          where: {
-            OR: [
-              { community_id: null },
-              { communities: { visibility: community_visibility.PUBLIC } },
+          where: visiblePostWhere(userId, {
+            invite_visibility: "PUBLIC",
+            AND: [
+              { OR: [{ community_id: null }, { communities: { is: publicCommunityWhere(userId) } }] },
+              { OR: [{ activity_id: null }, { activities: { is: {
+                invite_visibility: "PUBLIC",
+                OR: [{ community_id: null }, { communities: { is: publicCommunityWhere(userId) } }],
+              } } }] },
             ],
-            NOT: {
-              post_type: "INVITE_POST",
-              invite_visibility: invite_visibility.FOLLOWERS_FRIENDS,
-            },
-          },
+          }),
           select: {
             title: true,
             content: true,
@@ -231,7 +226,7 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     }),
     prisma.communities.findMany({
       where: {
-        visibility: community_visibility.PUBLIC,
+        ...publicCommunityWhere(userId),
       },
       include: {
         community_interests: { include: { interests: true } },
@@ -249,12 +244,14 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     }),
     prisma.activities.findMany({
       where: {
+        ...visibleActivityWhere(userId),
         invite_visibility: invite_visibility.PUBLIC,
+        users: { is: { ...availableUserWhere(userId), profiles: { is: { profile_visibility: "PUBLIC" } } } },
         status: activity_status.OPEN,
         start_time: { gte: now },
         OR: [
           { community_id: null },
-          { communities: { visibility: community_visibility.PUBLIC } },
+          { communities: { is: publicCommunityWhere(userId) } },
         ],
       },
       include: {
@@ -275,10 +272,6 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     throw new Error("Current user not found.");
   }
 
-  const blockedUserIds = new Set(
-    blockedRows.map((row) => (row.blocker_id === userId ? row.blocked_id : row.blocker_id)),
-  );
-  const visibleUsers = users.filter((user) => !blockedUserIds.has(user.id));
   const viewerMatchUser = toMatchableUser(viewer);
 
   const userPayload = visibleUsers.map((user) => ({
@@ -294,8 +287,6 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     activityPreferences: user.user_activity_preferences.map((item) => item.activity_categories.name),
     languages: user.user_languages.map((item) => item.languages.name),
     publicCommunities: user.community_members.map((item) => item.communities?.name).filter(Boolean),
-    recentPublicPosts: user.posts.map((post) => compactText(post.title || post.content, 140)),
-    compatibilityPercent: calculateUserMatchScore(viewerMatchUser, toMatchableUser(user)).percentage,
   }));
 
   const communityPayload = communities.map((community) => ({
@@ -308,8 +299,6 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     interests: community.community_interests.map((item) => item.interests.name),
     vibeTags: community.community_vibe_tags.map((item) => item.vibe_tags.name),
     memberCount: community._count.community_members,
-    postCount: community._count.posts,
-    activityCount: community._count.activities,
   }));
 
   const activityPayload = activities.map((activity) => ({
@@ -328,21 +317,12 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
   const prompt = [
     "You are SyncUp's AI Search and Discovery ranking engine.",
     "Rank public discovery candidates for the authenticated user's natural language request.",
-    "Use semantic intent, compatibility, interests, communities, activities, locations, recency, and public post previews.",
+    "Use semantic intent, public interests, communities, activities, locations, and recency.",
     "Return only candidates that genuinely match the request. Prefer a balanced discovery feed across people, communities, and activities when relevant.",
     "Never invent IDs. Use only IDs from the candidate arrays.",
     "Return JSON only with this shape: {\"results\":[{\"type\":\"user|community|activity\",\"id\":\"...\",\"score\":95,\"reason\":\"...\"}]}",
     "",
     `User query: ${trimmedQuery}`,
-    "",
-    `Viewer public context: ${JSON.stringify({
-      location: [viewer.profiles?.city, viewer.profiles?.country].filter(Boolean).join(", "),
-      bio: compactText(viewer.profiles?.bio),
-      interests: viewer.user_interests.map((item) => item.interests.name),
-      vibeTags: viewer.user_vibe_tags.map((item) => item.vibe_tags.name),
-      activityPreferences: viewer.user_activity_preferences.map((item) => item.activity_categories.name),
-      languages: viewer.user_languages.map((item) => item.languages.name),
-    })}`,
     "",
     `Candidates: ${JSON.stringify({
       users: userPayload,

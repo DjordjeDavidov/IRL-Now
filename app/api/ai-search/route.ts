@@ -26,9 +26,7 @@ export async function POST(request: Request) {
   try {
     const data = await runAiSearch(userId, parsed.data.query);
     return NextResponse.json(data);
-  } catch (error) {
-    console.error("AI Search failed", error);
-    const message = error instanceof Error ? error.message : "AI Search is unavailable right now.";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "AI Search is unavailable right now." }, { status: 500 });
   }
 }

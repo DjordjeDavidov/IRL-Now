@@ -1,3 +1,4 @@
+import { toNavbarUser } from "@/lib/user-projections";
 import { notFound } from "next/navigation";
 import {
   cancelActivityPostAction,
@@ -57,7 +58,7 @@ export default async function PublicProfilePage({ params, searchParams }: Props)
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
         <div className="grid gap-6 py-8 lg:grid-cols-[minmax(0,1fr)_320px]">
           <main className="space-y-6">
             <ProfileHeader

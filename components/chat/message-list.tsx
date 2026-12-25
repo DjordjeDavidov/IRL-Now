@@ -179,8 +179,7 @@ export function MessageList({
     }
   }
 
-  function handleTouchLike(messageId: string) {
-    const now = Date.now();
+  function handleTouchLike(messageId: string, now: number) {
     const lastTap = lastTapRef.current;
 
     if (lastTap && lastTap.id === messageId && now - lastTap.timestamp < 280) {
@@ -319,7 +318,7 @@ export function MessageList({
                         : "rounded-bl-md border border-white/8 bg-[linear-gradient(180deg,rgba(255,255,255,0.07),rgba(255,255,255,0.03))] text-slate-100"
                   } ${!startsGroup ? "mt-1" : ""}`}
                   onDoubleClick={() => handleDoubleInteract(message.id)}
-                  onTouchEnd={() => handleTouchLike(message.id)}
+                  onTouchEnd={(event) => handleTouchLike(message.id, event.timeStamp)}
                 >
                   {replyTarget ? (
                     <button

@@ -1,3 +1,5 @@
+import { toNavbarUser } from "@/lib/user-projections";
+import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Users } from "lucide-react";
@@ -8,6 +10,7 @@ import { Navbar } from "@/components/navbar";
 import { PostActionForm } from "@/components/post-action-form";
 import { prisma } from "@/lib/prisma";
 import { getInitials, formatDistanceToNow } from "@/lib/utils";
+import { visibleActivityWhere, visibleProfileWhere } from "@/server/content-access";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 
 type PageProps = {
@@ -23,24 +26,23 @@ export default async function ActivityDetailPage({ params }: PageProps) {
 
   const currentUser = await getCurrentUserOrRedirect();
 
-  const activity = await prisma.activities.findUnique({
-    where: { id },
+  const activity = await prisma.activities.findFirst({
+    where: { id, ...visibleActivityWhere(currentUser.id) },
     include: {
       communities: true,
+      _count: { select: { activity_participants: true } },
       activity_participants: {
+        where: { users: { is: visibleProfileWhere(currentUser.id) } },
         include: {
           users: {
-            include: {
-              profiles: true,
+            select: {
+              ...publicUserSelect,
+              profiles: { select: publicProfileSelect },
             },
           },
         },
       },
-      users: {
-        include: {
-          profiles: true,
-        },
-      },
+      users: { select: { id: true, username: true } },
     },
   });
 
@@ -50,22 +52,26 @@ export default async function ActivityDetailPage({ params }: PageProps) {
 
   const isParticipant = activity.activity_participants.some((participant) => participant.user_id === currentUser.id);
   const isCreator = activity.creator_id === currentUser.id;
-  const creatorName = activity.users.profiles?.full_name ?? activity.users.username;
+  const visibleCreator = await prisma.users.findUnique({
+    where: { id: activity.creator_id, AND: [visibleProfileWhere(currentUser.id)] },
+    select: { profiles: { select: { full_name: true } } },
+  });
+  const creatorName = visibleCreator?.profiles?.full_name ?? activity.users.username;
   const locationLabel =
     activity.location_text || [activity.city, activity.country].filter(Boolean).join(", ") || "Location to be announced";
-  const goingCount = activity.activity_participants.length + 1;
+  const goingCount = activity._count.activity_participants;
+  const now = new Date();
   const canJoin =
     !isCreator &&
     !isParticipant &&
-    activity.status !== "CANCELLED" &&
-    activity.status !== "COMPLETED" &&
-    activity.start_time.getTime() >= Date.now() &&
+    activity.status === "OPEN" &&
+    activity.start_time > now &&
     (activity.max_participants === null || goingCount < activity.max_participants);
 
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar logoutAction={logoutAction} user={currentUser} />
+        <Navbar logoutAction={logoutAction} user={toNavbarUser(currentUser)} />
 
         <div className="space-y-6 py-8">
           <Link

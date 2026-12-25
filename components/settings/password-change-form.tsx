@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { FormState } from "@/lib/validation";
 
@@ -14,9 +14,17 @@ const initialState: FormState = {
 };
 
 export function PasswordChangeForm({ action }: Props) {
-  const [state, formAction] = useActionState(action, initialState);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [state, formAction] = useActionState(async (previous: FormState, data: FormData) => {
+    const result = await action(previous, data);
+    if (result.success) {
+      setNewPassword("");
+      setConfirmPassword("");
+    }
+    return result;
+  }, initialState);
+
   const passwordsMatch = newPassword === confirmPassword;
 
   const confirmMessage = useMemo(() => {
@@ -25,13 +33,6 @@ export function PasswordChangeForm({ action }: Props) {
     }
     return passwordsMatch ? "Passwords match." : "Passwords do not match.";
   }, [confirmPassword, passwordsMatch]);
-
-  useEffect(() => {
-    if (state.success) {
-      setNewPassword("");
-      setConfirmPassword("");
-    }
-  }, [state.success]);
 
   return (
     <form action={formAction} className="space-y-6 rounded-xl border border-white/10 bg-slate-950/80 p-6 shadow-[0_20px_48px_rgba(0,0,0,0.2)]">

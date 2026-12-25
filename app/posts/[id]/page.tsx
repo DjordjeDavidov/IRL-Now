@@ -1,3 +1,5 @@
+import { toNavbarUser } from "@/lib/user-projections";
+import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarDays, MapPin, Users } from "lucide-react";
@@ -5,6 +7,7 @@ import { logoutAction } from "@/actions/feed";
 import { Navbar } from "@/components/navbar";
 import { MobileNav } from "@/components/mobile-nav";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { visiblePostWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
 import { formatDistanceToNow } from "@/lib/utils";
 
@@ -21,12 +24,13 @@ export default async function PostDetailPage({ params }: PageProps) {
 
   const currentUser = await getCurrentUserOrRedirect();
 
-  const post = await prisma.posts.findUnique({
-    where: { id },
+  const post = await prisma.posts.findFirst({
+    where: visiblePostWhere(currentUser.id, { id }),
     include: {
       users: {
-        include: {
-          profiles: true,
+        select: {
+          ...publicUserSelect,
+          profiles: { select: publicProfileSelect },
         },
       },
       communities: true,
@@ -43,7 +47,7 @@ export default async function PostDetailPage({ params }: PageProps) {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
 
         <div className="mt-8 space-y-6">
           <Link

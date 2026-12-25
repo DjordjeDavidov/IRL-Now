@@ -83,7 +83,7 @@ function toPostType(postType: PostRecord["post_type"]): SyncUpPost["type"] {
 
 export function mapPostRecordToPost(post: PostRecord, currentUserId: string): SyncUpPost {
   const activityJoinedCount = post.activities
-    ? (post.activities._count?.activity_participants ?? 0) + 1
+    ? (post.activities._count?.activity_participants ?? 0)
     : 0;
   const viewerHasJoinedActivity =
     post.activities?.creator_id === currentUserId ||
@@ -98,7 +98,7 @@ export function mapPostRecordToPost(post: PostRecord, currentUserId: string): Sy
       return "cancelled" as const;
     }
 
-    if (post.activities.status === "COMPLETED" || post.activities.start_time.getTime() < Date.now()) {
+    if (post.activities.status === "COMPLETED" || post.activities.start_time.getTime() <= Date.now()) {
       return "closed" as const;
     }
 

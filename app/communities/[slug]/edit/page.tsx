@@ -1,3 +1,4 @@
+import { toNavbarUser } from "@/lib/user-projections";
 import { notFound } from "next/navigation";
 import { updateCommunityAction } from "@/actions/communities";
 import { logoutAction } from "@/actions/feed";
@@ -5,6 +6,7 @@ import { CreateCommunityForm } from "@/components/communities/create-community-f
 import { MobileNav } from "@/components/mobile-nav";
 import { Navbar } from "@/components/navbar";
 import { type CommunityCategoryValue } from "@/lib/community-categories";
+import { visibleCommunityWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { canEditCommunity, type CommunityRole } from "@/server/community-permissions";
@@ -17,7 +19,7 @@ export default async function EditCommunityPage({ params }: PageProps) {
   const { slug } = await params;
   const currentUser = await getCurrentUserOrRedirect();
   const community = await prisma.communities.findUnique({
-    where: { slug },
+    where: { slug, AND: [visibleCommunityWhere(currentUser.id)] },
     include: {
       community_members: {
         where: {
@@ -43,7 +45,7 @@ export default async function EditCommunityPage({ params }: PageProps) {
   return (
     <div className="app-shell">
       <div className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={currentUser} logoutAction={logoutAction} />
+        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
         <div className="py-8">
           <CreateCommunityForm
             action={updateCommunityAction.bind(null, community.id)}

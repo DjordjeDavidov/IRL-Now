@@ -461,6 +461,8 @@ model user_vibe_tags {
 }
 
 model users {
+  supabase_auth_id                                               String?                              @unique @db.Uuid
+  auth_tokens_valid_after                                        DateTime?                            @db.Timestamptz(6)
   id                                                             String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email                                                          String                               @unique @db.Citext
   username                                                       String                               @unique @db.VarChar(30)

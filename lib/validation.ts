@@ -9,6 +9,14 @@ export type FormState = {
   redirectTo?: string;
 };
 
+export const newPasswordSchema = z
+    .string()
+    .min(8, "Password must be at least 8 characters.")
+    .refine((value) => new TextEncoder().encode(value).length <= 72, "Use at most 72 bytes.")
+    .regex(/[A-Z]/, "Include at least one uppercase letter.")
+    .regex(/[0-9]/, "Include at least one number.")
+    .regex(/[^A-Za-z0-9]/, "Include at least one special symbol.");
+
 export const registerSchema = z.object({
   email: z.email("Enter a valid email address."),
   username: z
@@ -16,12 +24,7 @@ export const registerSchema = z.object({
     .min(3, "Username must be at least 3 characters.")
     .max(30, "Username must be 30 characters or less.")
     .regex(/^[a-zA-Z0-9_]+$/, "Use letters, numbers, or underscores only."),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters.")
-    .regex(/[A-Z]/, "Include at least one uppercase letter.")
-    .regex(/[0-9]/, "Include at least one number.")
-    .regex(/[^A-Za-z0-9]/, "Include at least one special symbol."),
+  password: newPasswordSchema,
 });
 
 export const loginSchema = z.object({
@@ -31,12 +34,7 @@ export const loginSchema = z.object({
 
 export const passwordChangeSchema = z.object({
   current_password: z.string().min(1, "Enter your current password."),
-  new_password: z
-    .string()
-    .min(8, "New password must be at least 8 characters.")
-    .regex(/[A-Z]/, "Include at least one uppercase letter.")
-    .regex(/[0-9]/, "Include at least one number.")
-    .regex(/[^A-Za-z0-9]/, "Include at least one special symbol."),
+  new_password: newPasswordSchema,
 });
 
 export const profileSchema = z.object({

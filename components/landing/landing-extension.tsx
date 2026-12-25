@@ -1,53 +1,59 @@
 import Image from "next/image";
 import Link from "next/link";
-import { CalendarDays, Flag, Gamepad2, MapPin, Users } from "lucide-react";
+import { CalendarDays, Camera, Clapperboard, Languages, MapPin, Mountain, Users } from "lucide-react";
 import { legalUrl } from "@/lib/auth/config";
+import { ThemeSelect } from "@/components/theme-preference";
 import { categoryImage } from "./categories";
 import { LandingMapPreview } from "./landing-map-preview";
 import { LandingSearchPreview } from "./landing-search-preview";
-import { minaPhoto } from "./preview-data";
+import { alexPreview } from "./preview-data";
 import styles from "./landing-extension.module.css";
 import landing from "./landing.module.css";
 
 function PeoplePlans() {
+  const interestIcons = [Clapperboard, Camera, Mountain];
+
   return (
     <div className={`${styles.tileGrid} ${styles.peopleGrid}`}>
       <article className={`${styles.peopleCard} ${styles.personCard}`}>
         <span className={styles.exampleTag}>Example</span>
         <div className={styles.personTop}>
-          <div className={styles.personAvatar}><Image src={minaPhoto} alt="" fill sizes="(min-width: 72rem) 120px, (min-width: 38rem) 92px, 60px" /></div>
+          <div className={styles.personAvatar}><Image src={alexPreview.image} alt="" fill sizes="(min-width: 72rem) 150px, (min-width: 38rem) 110px, 60px" /></div>
           <div className={styles.personIdentity}>
-            <div><h3>Mina</h3> <span>@minaj</span></div>
-            <p className={styles.meta}><MapPin aria-hidden="true" />Belgrade</p>
+            <h3>{alexPreview.title}</h3>
+            <p className={styles.meta}><MapPin aria-hidden="true" />{alexPreview.location}</p>
           </div>
-          <span className={styles.match}>92% match</span>
+          <span className={styles.match}>{alexPreview.match}% interest match</span>
         </div>
         <div className={styles.personInterests}>
           <p>Shared interests</p>
           <ul className={styles.interests}>
-            <li><Gamepad2 aria-hidden="true" />Gaming</li>
-            <li><Flag aria-hidden="true" />Karting</li>
+            {alexPreview.interests.map((interest, index) => {
+              const Icon = interestIcons[index];
+              return <li key={interest}><Icon aria-hidden="true" />{interest}</li>;
+            })}
           </ul>
         </div>
+        <p className={styles.personBio}>{alexPreview.bio}</p>
       </article>
       <article className={`${styles.peopleCard} ${styles.communityCard}`}>
         <span className={styles.exampleTag}>Example</span>
-        <div className={styles.peoplePhoto}><Image src={categoryImage("gaming")} alt="" fill sizes="(min-width: 72rem) 400px, (min-width: 38rem) 40vw, 110px" /></div>
+        <div className={styles.peoplePhoto}><Image src={categoryImage("language")} alt="" fill sizes="(min-width: 72rem) 400px, (min-width: 38rem) 40vw, 110px" /></div>
         <div className={styles.peopleCopy}>
           <div className={styles.communityHeading}>
-            <span className={styles.communityIcon}><Gamepad2 aria-hidden="true" /></span>
-            <div><h3>Belgrade Gamers</h3><p className={styles.meta}><Users aria-hidden="true" />Gaming community</p></div>
+            <span className={styles.communityIcon}><Languages aria-hidden="true" /></span>
+            <div><h3>Belgrade Language Exchange</h3><p className={styles.meta}><Users aria-hidden="true" />Language exchange</p></div>
           </div>
-          <p className={styles.communityDescription}>Local gamers, LAN nights, new releases and real-world meetups.</p>
+          <p className={styles.communityDescription}>A Sunday coffee meetup to practice languages, share local tips and meet people new to the city.</p>
         </div>
       </article>
       <article className={`${styles.peopleCard} ${styles.activityCard}`}>
         <span className={styles.exampleTag}>Example</span>
-        <div className={styles.peoplePhoto}><Image src={categoryImage("karting")} alt="" fill sizes="(min-width: 72rem) 400px, (min-width: 38rem) 40vw, 110px" /></div>
+        <div className={styles.peoplePhoto}><Image src={categoryImage("music")} alt="" fill sizes="(min-width: 72rem) 400px, (min-width: 38rem) 40vw, 110px" /></div>
         <div className={styles.peopleCopy}>
-          <h3>Karting night</h3>
-          <p className={styles.meta}><CalendarDays aria-hidden="true" />Sat 26 Dec · 18:30</p>
-          <p className={styles.meta}><MapPin aria-hidden="true" />Kartingland · Ada Huja</p>
+          <h3>Small stage, big night</h3>
+          <p className={styles.meta}><CalendarDays aria-hidden="true" />Sat 26 Dec · 21:00</p>
+          <p className={styles.meta}><MapPin aria-hidden="true" />Savamala · Music venue</p>
         </div>
       </article>
     </div>
@@ -98,6 +104,7 @@ export function LandingFooter() {
           {privacy ? <Link href={privacy}>Privacy</Link> : <span>Privacy<span className={styles.visuallyHidden}> policy pending publication</span></span>}
           <Link href="/demo">Explore demo</Link>
         </nav>
+        <ThemeSelect />
       </div>
     </footer>
   );

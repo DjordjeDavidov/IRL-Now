@@ -12,7 +12,7 @@ IRL Now is an urban, contemporary, approachable mainstream social platform conne
 - Avoid the rejected green/outdoor direction, neon/glassmorphism, large decorative gradients, excessive framed elements and massive hero sections.
 - Use restrained separators and content-focused feeds; avoid cards nested inside cards.
 - Short meaningful button labels stay on one line. Do not show a redundant Home heading above the Home feed.
-- Light, Dark and System themes are the target. Status meaning must not rely on color alone; aim for WCAG AA text contrast and test all actual component states.
+- System is the theme default. Light and Dark are explicit preferences. Status labels retain their meaning independently of color.
 
 ## Approved color foundation
 
@@ -80,7 +80,7 @@ These navigation destinations are target design semantics, not instructions to r
 
 The approved Landing V2 board governs `/`. Desktop places the copy beside the layered activity preview. Tablet stacks the hero and keeps the six categories in a strip. Mobile uses the iris welcome screen, safe-area insets, a compact preview and stacked account actions. The category grid follows the mobile welcome. The `/demo` route shares the public foundation and uses fictional, read-only activity data.
 
-`components/landing/landing.module.css` scopes semantic light/dark colors, Inter, spacing, radii, shadows and interaction states to the public surfaces. Inter is the typeface selected for this iteration. It is self-hosted with its SIL Open Font License in `public/brand/fonts/`. The public pages follow the system theme. The mobile hero uses white text on an iris gradient in both themes. Keyboard focus, reduced motion and minimum button heights apply across the public pages.
+`components/landing/landing.module.css` scopes semantic light/dark colors, Inter, spacing, radii, shadows and interaction states to the public surfaces. Inter is self-hosted with its SIL Open Font License in `public/brand/fonts/`. The public pages follow the current theme preference. The mobile hero uses white text on an iris gradient in both themes. Keyboard focus, reduced motion and minimum button heights apply across the public pages.
 
 `public/brand/` contains the supplied Wordmark 01 PNG, Favicon 01 SVG/ICO and App Icon 05 iOS PNG. The mobile and dark wordmarks use the original PNG as a mask. `public/landing/` contains optimized WebP activity photos and fictional portraits plus `map.svg`, an illustrative vector street map. All preview cards are rendered separately over the map with HTML and CSS. Photos and mock participation counts are illustrative.
 
@@ -92,6 +92,8 @@ At 1088 px and up, the search results and people cards are three columns and the
 
 The map uses a schematic local illustration with photo pins, an activity heat switch and date/category controls. All results, marker counts and dates come from fixed sample data. The Explore Discover link opens the existing authenticated route. The final banner links to registration and the footer uses the existing wordmark and demo route. Terms and Privacy text become links when approved destinations are configured. See [Auth setup](AUTH_SETUP.md).
 
+Present compatibility as interest and activity overlap. The hero shows a group of hikers with a **92% activity match** based on hiking and photography. Person examples use an explicit **interest match** label. Use candid group scenes for shared activities and individual portraits for profile examples. The current landing features Alex's horror, photography and hiking interests, a language exchange community, live music, tennis and photo walks. The sample results, categories and map filters use corresponding imagery and descriptions.
+
 ## IRL-104 authentication surfaces
 
 The approved Electric Iris registration board governs both entry pages. At 1088 px and up, `AuthShell` splits the screen between the form and the illustrated map with fictional activity and compatibility cards. From 601 to 1087 px, a compact route-and-wordmark banner sits above the form. At 600 px and below, Back and the wordmark lead into a single scrollable column. The components reuse the existing public map, brand assets, Inter and light/dark tokens. The illustration is separately rendered decorative content.
@@ -102,6 +104,8 @@ The approved Electric Iris registration board governs both entry pages. At 1088 
 
 `app/globals.css` currently defines a legacy dark palette: primary `#4f46e5`, accent `#22c55e`, background `#0b1020`, surface `#12182b`, card `#172036`, border `#26314f`, primary text `#f8fafc`, secondary text `#94a3b8`, danger `#ef4444`. It also uses glass panels, glows, gradients and particles that differ from the approved direction.
 
-`--font-inter` currently resolves to Segoe UI/Helvetica/Arial, and `--font-sora` to Trebuchet MS/Avenir Next/Segoe UI. These names do not establish that Inter or Sora is installed. Styling uses Tailwind v4 through `postcss.config.mjs` and `@import "tailwindcss"`; theme values are not yet mapped into a complete semantic light/dark system. Current dark styling is fixed; the approved theme switch is not implemented.
+`--font-inter` currently resolves to Segoe UI/Helvetica/Arial, and `--font-sora` to Trebuchet MS/Avenir Next/Segoe UI. Tailwind v4 provides the existing layout utilities. Shared legacy surfaces, neutral utility colors, form fields and menus resolve through the current theme in `app/globals.css`. Screens keep their existing layout.
 
-Authenticated routes still use this legacy foundation. Future iterations can adopt the public semantic tokens as individual screens are redesigned.
+## Theme preference
+
+The root layout reads the validated `irl-theme` preference cookie and renders the root theme attribute before paint. CSS follows the device scheme in System mode, including live scheme changes. Explicit choices apply immediately and persist on the same browser across navigation, refresh and future visits. No local-storage bootstrap or hydration suppression is required. The same labelled selector appears in the landing footer, authentication shell and account Settings.

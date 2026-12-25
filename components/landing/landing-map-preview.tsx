@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowRight, CalendarDays, Clapperboard, Flag, Gamepad2, LayoutGrid, LocateFixed, MapPin, Minus, Plus, Utensils, X } from "lucide-react";
+import { ArrowRight, CalendarDays, Clapperboard, Flag, Gamepad2, Languages, LayoutGrid, LocateFixed, MapPin, Minus, Mountain, Plus, Utensils, X } from "lucide-react";
 import { useId, useState } from "react";
 import { BasketballIcon } from "./basketball-icon";
 import { mapClusters, mapPlans, matchesMapPeriod, type MapCategory, type MapPeriod } from "./preview-data";
@@ -16,6 +16,8 @@ const categories = [
   { name: "Food", Icon: Utensils },
   { name: "Sports", Icon: BasketballIcon },
   { name: "Movies", Icon: Clapperboard },
+  { name: "Outdoors", Icon: Mountain },
+  { name: "Culture", Icon: Languages },
 ] as const;
 const periods: MapPeriod[] = ["Today", "Tomorrow", "Next 7 days"];
 const zoomLevels = [1, 1.14, 1.28];

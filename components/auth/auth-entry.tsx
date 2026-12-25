@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { startSocialAction } from "@/actions/supabase-auth";
-import { providerEnabled, legalUrl } from "@/lib/auth/config";
+import { authConfig, legalUrl } from "@/lib/auth/config";
+import { socialProviderAvailability } from "@/lib/auth/providers";
 import { AuthSocialButtons } from "./auth-social-buttons";
 import styles from "./auth.module.css";
 
@@ -20,16 +21,16 @@ export function EntryNotice({ notice }: { notice?: string | string[] }) {
   return message ? <p className={`${styles.notice} ${tone}`} role="status">{message}</p> : null;
 }
 
-export function SocialActions({ returnTo }: { returnTo: "login" | "register" }) {
-  const google = providerEnabled("google");
-  const apple = providerEnabled("apple");
+export async function SocialActions({ returnTo }: { returnTo: "login" | "register" }) {
+  const { google, apple } = await socialProviderAvailability();
+  const googleUnavailable = authConfig() ? "Google sign-in is currently unavailable." : "Google sign-in requires Supabase Auth in this environment.";
   return (
     <>
       <div className={styles.divider}><span />or<span /></div>
       <form action={startSocialAction} className={styles.social}>
         <input type="hidden" name="returnTo" value={returnTo} />
         <AuthSocialButtons google={google} apple={apple} />
-        {(!google || !apple) && <p className={styles.help}>{!google && !apple ? "Google and Apple sign-in are not configured in this environment." : `${google ? "Apple" : "Google"} sign-in is not configured in this environment.`}</p>}
+        {(!google || !apple) && <p className={styles.help}>{!google && googleUnavailable}{!google && !apple && " "}{!apple && "Apple sign-in is currently unavailable."}</p>}
       </form>
     </>
   );

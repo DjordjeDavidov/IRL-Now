@@ -6,6 +6,7 @@ import { getCurrentUserOrRedirect } from "@/server/auth";
 import { getOnboardingData } from "@/server/queries";
 import { Navbar } from "@/components/navbar";
 import { MobileNav } from "@/components/mobile-nav";
+import { ThemeSelect } from "@/components/theme-preference";
 import { SettingsForm } from "../../components/settings/settings-form";
 import { PasswordChangeForm } from "../../components/settings/password-change-form";
 import { updateSettingsAction } from "@/actions/profile";
@@ -22,7 +23,7 @@ export default async function SettingsPage() {
         <div className="mx-auto max-w-6xl py-8">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)] lg:items-start">
             <SettingsForm
-                emailManaged={isSupabaseAuthEnabled()}
+              emailManaged={isSupabaseAuthEnabled()}
               action={updateSettingsAction}
               user={toSettingsUser(currentUser)}
               languages={data.languages}
@@ -30,7 +31,8 @@ export default async function SettingsPage() {
               vibeTags={data.vibeTags}
               activityCategories={data.activityCategories}
             />
-            <aside className="lg:sticky lg:top-6">
+            <aside className="space-y-4 lg:sticky lg:top-6">
+              <div className="surface-card p-4"><ThemeSelect /></div>
               <PasswordChangeForm action={changePasswordAction} />
             </aside>
           </div>

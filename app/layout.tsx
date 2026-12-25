@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { ThemeProvider } from "@/components/theme-preference";
+import { parseThemePreference, themeCookie } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,14 +12,16 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const preference = parseThemePreference((await cookies()).get(themeCookie)?.value);
+
   return (
-    <html lang="en" data-scroll-behavior="smooth">
-      <body>{children}</body>
+    <html lang="en" data-scroll-behavior="smooth" data-theme={preference}>
+      <body><ThemeProvider initialPreference={preference}>{children}</ThemeProvider></body>
     </html>
   );
 }

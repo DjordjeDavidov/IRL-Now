@@ -1,21 +1,58 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light dark;
+  --light-artwork: block;
+  --dark-artwork: none;
   --font-inter: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-sora: "Trebuchet MS", "Avenir Next", "Segoe UI", sans-serif;
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
-  --accent: #22c55e;
-  --background: #0b1020;
-  --surface: #12182b;
-  --card: #172036;
-  --border: #26314f;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --muted-foreground: #94a3b8;
-  --danger: #ef4444;
-  --shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.28);
-  --shadow-card: 0 18px 40px rgba(2, 6, 23, 0.32);
+  --primary: light-dark(#5143da, #4f46e5);
+  --primary-hover: light-dark(#4536be, #4338ca);
+  --accent: light-dark(#15734b, #22c55e);
+  --background: light-dark(#f8f8fa, #0b1020);
+  --surface: light-dark(#fff, #12182b);
+  --card: light-dark(#f0f0f4, #172036);
+  --border: light-dark(#d0d1db, #26314f);
+  --text-primary: light-dark(#17171c, #f8fafc);
+  --text-secondary: light-dark(#555565, #94a3b8);
+  --muted-foreground: var(--text-secondary);
+  --danger: light-dark(#b42338, #ef4444);
+  --shadow-lg: 0 24px 80px light-dark(#20183a14, #0005);
+  --shadow-card: 0 18px 40px light-dark(#20183a12, #02061752);
+  /* Capture the original utilities before assigning the legacy surfaces their light palette. */
+  --legacy-white: var(--color-white);
+  --legacy-slate-50: var(--color-slate-50);
+  --legacy-slate-100: var(--color-slate-100);
+  --legacy-slate-200: var(--color-slate-200);
+  --legacy-slate-300: var(--color-slate-300);
+  --legacy-slate-400: var(--color-slate-400);
+  --legacy-slate-500: var(--color-slate-500);
+  --legacy-slate-600: var(--color-slate-600);
+  --legacy-slate-900: var(--color-slate-900);
+  --legacy-slate-950: var(--color-slate-950);
+  --legacy-indigo-50: var(--color-indigo-50);
+  --legacy-indigo-100: var(--color-indigo-100);
+  --legacy-indigo-200: var(--color-indigo-200);
+  --legacy-indigo-300: var(--color-indigo-300);
+  --legacy-sky-100: var(--color-sky-100);
+  --legacy-sky-200: var(--color-sky-200);
+  --legacy-sky-300: var(--color-sky-300);
+  --legacy-rose-100: var(--color-rose-100);
+  --legacy-rose-200: var(--color-rose-200);
+  --legacy-rose-300: var(--color-rose-300);
+  --legacy-rose-400: var(--color-rose-400);
+  --legacy-emerald-100: var(--color-emerald-100);
+  --legacy-emerald-200: var(--color-emerald-200);
+  --legacy-emerald-300: var(--color-emerald-300);
+  --legacy-amber-100: var(--color-amber-100);
+  --legacy-amber-200: var(--color-amber-200);
+  --legacy-amber-300: var(--color-amber-300);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; --light-artwork: none; --dark-artwork: block; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] { --light-artwork: none; --dark-artwork: block; }
 }
 
 * {
@@ -24,15 +61,41 @@
 
 html {
   background:
-    radial-gradient(circle at top center, rgba(99, 102, 241, 0.22), transparent 30%),
-    radial-gradient(circle at 20% 10%, rgba(59, 130, 246, 0.12), transparent 24%),
-    radial-gradient(circle at 80% 0%, rgba(168, 85, 247, 0.14), transparent 24%),
-    linear-gradient(180deg, #070b18 0%, #0b1020 40%, #090e1d 100%);
+    radial-gradient(circle at top center, light-dark(#5143da10, #6366f138), transparent 30%),
+    var(--background);
   color: var(--text-primary);
   scroll-behavior: smooth;
 }
 
 body {
+  /* Legacy utility colors adapt here, including menus rendered in portals. */
+  --color-white: light-dark(#17171c, var(--legacy-white));
+  --color-slate-50: light-dark(#17171c, var(--legacy-slate-50));
+  --color-slate-100: light-dark(#22222a, var(--legacy-slate-100));
+  --color-slate-200: light-dark(#31313a, var(--legacy-slate-200));
+  --color-slate-300: light-dark(#454550, var(--legacy-slate-300));
+  --color-slate-400: light-dark(#555565, var(--legacy-slate-400));
+  --color-slate-500: light-dark(#626272, var(--legacy-slate-500));
+  --color-slate-600: light-dark(#6a6a7a, var(--legacy-slate-600));
+  --color-slate-900: light-dark(#f0f0f4, var(--legacy-slate-900));
+  --color-slate-950: light-dark(#e8e9f0, var(--legacy-slate-950));
+  --color-indigo-50: light-dark(#33277d, var(--legacy-indigo-50));
+  --color-indigo-100: light-dark(#392d86, var(--legacy-indigo-100));
+  --color-indigo-200: light-dark(#4636a3, var(--legacy-indigo-200));
+  --color-indigo-300: light-dark(#5143bd, var(--legacy-indigo-300));
+  --color-sky-100: light-dark(#104d70, var(--legacy-sky-100));
+  --color-sky-200: light-dark(#145b83, var(--legacy-sky-200));
+  --color-sky-300: light-dark(#1c5f84, var(--legacy-sky-300));
+  --color-rose-100: light-dark(#871c31, var(--legacy-rose-100));
+  --color-rose-200: light-dark(#8e1b31, var(--legacy-rose-200));
+  --color-rose-300: light-dark(#a2203b, var(--legacy-rose-300));
+  --color-rose-400: light-dark(#ad2140, var(--legacy-rose-400));
+  --color-emerald-100: light-dark(#13533a, var(--legacy-emerald-100));
+  --color-emerald-200: light-dark(#146246, var(--legacy-emerald-200));
+  --color-emerald-300: light-dark(#15734b, var(--legacy-emerald-300));
+  --color-amber-100: light-dark(#6d480e, var(--legacy-amber-100));
+  --color-amber-200: light-dark(#714c16, var(--legacy-amber-200));
+  --color-amber-300: light-dark(#80551a, var(--legacy-amber-300));
   margin: 0;
   min-height: 100vh;
   background: transparent;
@@ -42,6 +105,37 @@ body {
     radial-gradient(circle at top, rgba(255, 255, 255, 0.03) 0.5px, transparent 0.5px),
     radial-gradient(circle at 20% 20%, rgba(129, 140, 248, 0.06), transparent 28%);
   background-size: 18px 18px, auto;
+}
+
+/* Common legacy surfaces that still use hard-coded Tailwind backgrounds. */
+body :where([class~="bg-[#0d1528]"]) {
+  background-color: light-dark(#f8f8fa, #0d1528);
+}
+body :where([class~="bg-[rgba(10,14,28,0.72)]"]) {
+  background-color: light-dark(#ffffffed, #0a0e1cb8);
+}
+body :where(
+  [class*="bg-[linear-gradient(180deg,rgba(14,20,36,"],
+  [class*="bg-[linear-gradient(180deg,rgba(15,23,42,0.98)"],
+  [class*="bg-[linear-gradient(180deg,rgba(18,24,43,"],
+  [class*="bg-[linear-gradient(180deg,rgba(20,28,46,"],
+  [class*="bg-[linear-gradient(180deg,rgba(9,14,26,"]
+) {
+  background-image: linear-gradient(180deg, light-dark(#fff, #12182bf5), light-dark(#f8f8fa, #0a0e1cfa));
+}
+body :where(.bg-white) { background-color: #fff; }
+body :where(.bg-white.hover\:bg-slate-200:hover) { background-color: #e2e8f0; }
+body :where(.text-slate-950) { color: #020617; }
+/* Keep action labels and text over intentionally dark artwork legible. */
+body :where(
+  .cta-primary, .bg-rose-500, .bg-indigo-500, .bg-indigo-600,
+  .bg-blue-600, .bg-emerald-600, .bg-violet-600, .bg-black,
+  [class*="bg-black/"], [class*="from-black/"],
+  [class*="bg-[linear-gradient(135deg,#"], [class*="bg-[linear-gradient(135deg,rgba(99,102,241,1)"]
+) {
+  --color-white: #fff;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
 }
 
 a {
@@ -79,7 +173,7 @@ button:active {
     radial-gradient(circle at top right, rgba(99, 102, 241, 0.12), transparent 26%),
     radial-gradient(circle at top left, rgba(59, 130, 246, 0.08), transparent 20%),
     radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.025), transparent 42%),
-    linear-gradient(180deg, rgba(15, 23, 42, 0.68), rgba(8, 12, 24, 0.55));
+    linear-gradient(180deg, light-dark(#f8f8fae6, #0f172aad), light-dark(#f0f0f48c, #080c188c));
 }
 
 .particle-field {
@@ -100,16 +194,16 @@ button:active {
 }
 
 .surface-card {
-  background: linear-gradient(180deg, rgba(18, 24, 43, 0.9), rgba(10, 14, 28, 0.94));
-  border: 1px solid rgba(71, 85, 105, 0.22);
+  background: linear-gradient(180deg, light-dark(#fff, #12182be6), light-dark(#fbfbfd, #0a0e1cf0));
+  border: 1px solid light-dark(#e4e4eb, #47556938);
   box-shadow: var(--shadow-card);
   border-radius: 1rem;
   transition: all 200ms ease;
 }
 
 .frosted-card {
-  background: linear-gradient(180deg, rgba(18, 24, 43, 0.88), rgba(11, 16, 32, 0.96));
-  border: 1px solid rgba(51, 65, 99, 0.72);
+  background: linear-gradient(180deg, light-dark(#fffffff0, #12182be0), light-dark(#f8f8faf5, #0b1020f5));
+  border: 1px solid light-dark(#d0d1db, #334163b8);
   box-shadow: var(--shadow-lg);
   backdrop-filter: blur(14px);
   border-radius: 1rem;
@@ -122,8 +216,8 @@ button:active {
 }
 
 .glass-panel {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, light-dark(#fff, #ffffff14), light-dark(#f8f8fa, #ffffff08));
+  border: 1px solid light-dark(#e4e4eb, #ffffff14);
   box-shadow:
     0 20px 60px rgba(2, 6, 23, 0.26),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);

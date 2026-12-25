@@ -2,14 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, CalendarDays, Flag, Gamepad2, MapPin, Mic, Search, Sparkles, Users, Utensils } from "lucide-react";
+import { ArrowRight, CalendarDays, Camera, CircleDot, Clapperboard, Coffee, Flag, Gamepad2, MapPin, Mic, Mountain, Music2, Search, Sparkles, Users, Utensils } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { BasketballIcon } from "./basketball-icon";
 import { exampleSearch, searchExamples, type PreviewResult } from "./preview-data";
 import styles from "./landing-extension.module.css";
 
-const suggestionIcons = [Flag, Gamepad2, BasketballIcon];
-const interestIcons: Record<string, typeof Gamepad2> = { Gaming: Gamepad2, Karting: Flag, Sushi: Utensils, Karaoke: Mic, Food: Utensils };
+const suggestionIcons = [Clapperboard, Mountain, CircleDot];
+const interestIcons: Record<string, typeof Gamepad2> = {
+  Gaming: Gamepad2, Karting: Flag, Sushi: Utensils, Karaoke: Mic, Food: Utensils,
+  Hiking: Mountain, Photography: Camera, "Horror movies": Clapperboard, Coffee, Tennis: CircleDot, "Live music": Music2,
+};
 
 function SearchResultCard({ result }: { result: PreviewResult }) {
   const [open, setOpen] = useState(false);
@@ -25,7 +27,7 @@ function SearchResultCard({ result }: { result: PreviewResult }) {
       <div className={styles.searchCardBody}>
         <div className={styles.searchCardHeading}>
           <h3>{title}</h3>
-          {match && <span className={styles.match}>{match}% match</span>}
+          {match && <span className={styles.match}>{match}% interest match</span>}
         </div>
         <p className={styles.meta}>{kind !== "Person" && <MetaIcon aria-hidden="true" />}{summary}</p>
         {secondary && <p className={styles.meta}><MapPin aria-hidden="true" />{secondary}</p>}
@@ -65,7 +67,7 @@ export function LandingSearchPreview() {
         </div>
       </form>
       <div className={styles.suggestions} role="group" aria-label="Suggested example searches">
-        {searchExamples.slice(1).map(({ query }, index) => {
+        {searchExamples.slice(0, 3).map(({ query }, index) => {
           const Icon = suggestionIcons[index];
           return <button className={styles.chip} type="button" key={query} aria-pressed={exact?.query === query} onClick={() => { setQuery(query); setSubmittedQuery(query); }}><Icon aria-hidden="true" />{query}</button>;
         })}

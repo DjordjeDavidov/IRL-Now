@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, ChevronRight, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 import { brandIcons } from "@/components/landing/brand";
+import { ThemeSelect } from "@/components/theme-preference";
 import landing from "@/components/landing/landing.module.css";
 import styles from "./auth.module.css";
 
@@ -40,17 +41,16 @@ function AuthArtwork() {
           <p><MapPin /> Belgrade · Fri, 22:00 <ChevronRight /></p>
         </div>
         <div className={`${styles.preview} ${styles.match}`}>
-          <div className={styles.avatars}>
-            <Image src="/landing/portrait-a.webp" alt="" width={44} height={44} unoptimized />
-            <Image src="/landing/portrait-b.webp" alt="" width={44} height={44} unoptimized />
+          <div className={styles.previewImage}>
+            <Image src="/landing/hiking.webp" alt="" fill sizes="(min-width: 68rem) 220px, 1px" />
           </div>
-          <strong>92% match</strong>
-          <p>Shared interests <ChevronRight /></p>
+          <strong>92% activity match</strong>
+          <p>Hiking · Photography <ChevronRight /></p>
         </div>
-        <div className={`${styles.preview} ${styles.kart}`}>
-          <div className={styles.previewImage}><Image src="/landing/karting.webp" alt="" fill sizes="(min-width: 64rem) 260px, 1px" /></div>
-          <strong>Karting at Ada</strong>
-          <p><MapPin /> Ada Karting · Sat, 18:30 <ChevronRight /></p>
+        <div className={`${styles.preview} ${styles.tennis}`}>
+          <div className={styles.previewImage}><Image src="/landing/tennis.webp" alt="" fill sizes="(min-width: 64rem) 260px, 1px" /></div>
+          <strong>Park tennis</strong>
+          <p><MapPin /> Tašmajdan · Sat, 16:30 <ChevronRight /></p>
         </div>
       </div>
       <span className={styles.illustrationNote}>Illustrative preview</span>
@@ -64,7 +64,10 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
       <AuthArtwork />
       <main className={styles.panel}>
         <div className={styles.content}>
-          <Link href="/" className={styles.back}><ArrowLeft size={20} aria-hidden="true" /> Back</Link>
+          <div className={styles.topBar}>
+            <Link href="/" className={styles.back}><ArrowLeft size={20} aria-hidden="true" /> Back</Link>
+            <ThemeSelect />
+          </div>
           <Wordmark mobile />
           <h1>{title}</h1>
           <p className={styles.subtitle}>{subtitle}</p>

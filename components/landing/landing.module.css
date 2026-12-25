@@ -7,19 +7,19 @@
 }
 
 .surface {
-  --irl-canvas: #f8f8fa;
-  --irl-surface: #fff;
-  --irl-subtle: #f0f0f4;
-  --irl-primary: #5143da;
-  --irl-on-primary: #fff;
-  --irl-primary-subtle: #ece9ff;
-  --irl-ink: #17171c;
-  --irl-muted: #60606d;
-  --irl-border: #e4e4eb;
-  --irl-success: #15734b;
-  --irl-error: #b42338;
-  --irl-warning: #945a13;
-  --irl-outline: #cbcbd5;
+  --irl-canvas: light-dark(#f8f8fa, #101014);
+  --irl-surface: light-dark(#fff, #1b1b22);
+  --irl-subtle: light-dark(#f0f0f4, #24242c);
+  --irl-primary: light-dark(#5143da, #a89cff);
+  --irl-on-primary: light-dark(#fff, #15151a);
+  --irl-primary-subtle: light-dark(#ece9ff, #2a2547);
+  --irl-ink: light-dark(#17171c, #f5f5f7);
+  --irl-muted: light-dark(#60606d, #b2b1be);
+  --irl-border: light-dark(#e4e4eb, #303039);
+  --irl-success: light-dark(#15734b, #79d6a2);
+  --irl-error: light-dark(#b42338, #ff93a4);
+  --irl-warning: light-dark(#945a13, #ffd18b);
+  --irl-outline: light-dark(#cbcbd5, #626275);
   --irl-font: "IRL Inter", "Segoe UI", Arial, sans-serif;
   --irl-space-1: .25rem;
   --irl-space-2: .5rem;
@@ -33,37 +33,12 @@
   --irl-radius-photo: .75rem;
   --irl-radius-card: 1rem;
   --irl-radius-panel: 1.5rem;
-  --irl-shadow-card: 0 10px 26px #20183a24, 0 2px 7px #20183a16;
+  --irl-shadow-card: 0 10px 26px light-dark(#20183a24, #0005), 0 2px 7px light-dark(#20183a16, #0003);
   --irl-motion: 150ms ease;
   min-height: 100svh;
-  color-scheme: light;
   color: var(--irl-ink);
   background: var(--irl-canvas);
   font-family: var(--irl-font);
-}
-
-@media (prefers-color-scheme: dark) {
-  .surface {
-    --irl-canvas: #101014;
-    --irl-surface: #1b1b22;
-    --irl-subtle: #24242c;
-    --irl-primary: #a89cff;
-    --irl-on-primary: #15151a;
-    --irl-primary-subtle: #2a2547;
-    --irl-ink: #f5f5f7;
-    --irl-muted: #b2b1be;
-    --irl-border: #303039;
-    --irl-success: #79d6a2;
-    --irl-error: #ff93a4;
-    --irl-warning: #ffd18b;
-    --irl-outline: #626275;
-    --irl-shadow-card: 0 10px 30px #0005, 0 2px 7px #0003;
-    color-scheme: dark;
-  }
-  .surface .wordmark {
-    background: linear-gradient(90deg, var(--irl-ink) 0 91%, var(--irl-primary) 91%);
-    mask: url("/brand/wordmark.png") center / contain no-repeat;
-  }
 }
 
 .frame {
@@ -92,7 +67,8 @@
   display: block;
   width: clamp(6.25rem, 10vw, 8.5rem);
   aspect-ratio: 1600 / 450;
-  background: url("/brand/wordmark.png") center / contain no-repeat;
+  background: linear-gradient(90deg, var(--irl-ink) 0 91%, var(--irl-primary) 91%);
+  mask: url("/brand/wordmark.png") center / contain no-repeat;
 }
 
 .headerActions, .desktopActions {
@@ -244,9 +220,9 @@
 }
 
 .pin svg { width: 53%; height: 53%; }
-.gamingPin { top: 10%; left: 26%; }
-.basketballPin { top: 19%; right: 10%; background: #ba4a00; }
-.kartPin { top: 41%; left: 40%; width: 8.4cqw; box-shadow: 0 0 0 2cqw #5143da32, 0 0 0 3.75cqw #5143da1c; }
+.photoPin { top: 10%; left: 26%; }
+.tennisPin { top: 19%; right: 10%; background: #ba4a00; }
+.trailPin { top: 41%; left: 40%; width: 8.4cqw; box-shadow: 0 0 0 2cqw #5143da32, 0 0 0 3.75cqw #5143da1c; }
 .musicPin { top: 61%; right: 6%; }
 .foodPin { top: 73%; left: 29%; background: #15734b; }
 
@@ -260,9 +236,9 @@
   transform: rotate(-9deg);
 }
 
-.portraits { display: flex; justify-content: center; margin-bottom: .9cqw; }
-.portraits img { width: 9.2cqw; height: 9.2cqw; border-radius: 50%; border: .35cqw solid var(--irl-surface); object-fit: cover; }
-.portraits img + img { margin-left: -.9cqw; }
+.friendsPhoto { position: relative; aspect-ratio: 1.6; overflow: hidden; margin-bottom: .9cqw; border-radius: 1.8cqw; }
+.friendsPhoto img { object-fit: cover; }
+.assistiveCopy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .matchScore {
   display: block;
   padding: .75cqw 0;
@@ -270,7 +246,7 @@
   color: var(--irl-on-primary);
   background: var(--irl-primary);
   text-align: center;
-  font-size: 2.05cqw;
+  font-size: 1.8cqw;
   font-weight: 760;
 }
 
@@ -290,7 +266,7 @@
 }
 .interest svg { width: 2.2cqw; height: 2.2cqw; color: var(--irl-primary); }
 
-.gaming {
+.featuredPlan {
   right: 1.6%;
   top: 20%;
   z-index: 2;
@@ -300,10 +276,10 @@
   transform: rotate(-4deg);
 }
 
-.gamingPhoto, .miniPhoto, .demoPhoto { position: relative; overflow: hidden; background: var(--irl-subtle); }
-.gamingPhoto img, .miniPhoto img, .demoPhoto img { object-fit: cover; }
-.gamingPhoto { aspect-ratio: 1.53; border-radius: 2.45cqw; }
-.gamingPhoto > span {
+.featuredPhoto, .miniPhoto, .demoPhoto { position: relative; overflow: hidden; background: var(--irl-subtle); }
+.featuredPhoto img, .miniPhoto img, .demoPhoto img { object-fit: cover; }
+.featuredPhoto { aspect-ratio: 1.53; border-radius: 2.45cqw; }
+.featuredPhoto > span {
   position: absolute;
   top: 1cqw;
   left: 1cqw;
@@ -315,17 +291,17 @@
   color: white;
   background: #5143da;
 }
-.gamingPhoto > span svg { width: 65%; height: 65%; }
-.gamingContent { padding: 1.55cqw .65cqw .5cqw; }
-.gamingContent p, .miniCopy p { margin: 0 0 .7cqw; font-size: 2.39cqw; font-weight: 790; line-height: 1.14; letter-spacing: -.045em; }
-.gamingContent > div { display: flex; justify-content: space-between; align-items: center; gap: .4cqw; }
-.gamingContent > div > span:first-child { display: flex; align-items: center; gap: .4cqw; font-size: 1.5cqw; color: var(--irl-muted); }
-.gamingContent svg { width: 1.75cqw; height: 1.75cqw; flex-shrink: 0; }
+.featuredPhoto > span svg { width: 65%; height: 65%; }
+.featuredCopy { padding: 1.55cqw .65cqw .5cqw; }
+.featuredCopy p, .miniCopy p { margin: 0 0 .7cqw; font-size: 2.39cqw; font-weight: 790; line-height: 1.14; letter-spacing: -.045em; }
+.featuredCopy > div { display: flex; justify-content: space-between; align-items: center; gap: .4cqw; }
+.featuredCopy > div > span:first-child { display: flex; align-items: center; gap: .4cqw; font-size: 1.5cqw; color: var(--irl-muted); }
+.featuredCopy svg { width: 1.75cqw; height: 1.75cqw; flex-shrink: 0; }
 .mockJoin { background: var(--irl-primary); color: var(--irl-on-primary); padding: .55cqw 1.65cqw; border-radius: 1.35cqw; font-size: 1.64cqw; font-weight: 700; }
 
 .miniCard { display: flex; align-items: center; gap: 1.35cqw; min-height: 14.8cqw; padding: 1.1cqw; border-radius: 3.35cqw; }
-.karting { top: 76%; left: 24%; width: 40%; transform: rotate(5deg); }
-.basketball { top: 78%; right: 1%; width: 35%; transform: rotate(6deg); }
+.screening { top: 76%; left: 24%; width: 40%; transform: rotate(5deg); }
+.tennis { top: 78%; right: 1%; width: 35%; transform: rotate(6deg); }
 .miniPhoto { border-radius: 2cqw; width: 10.2cqw; height: 12cqw; flex-shrink: 0; }
 .miniCopy { flex: 1; min-width: 0; }
 .miniCopy span { display: block; color: var(--irl-muted); font-size: 1.54cqw; line-height: 1.45; }
@@ -412,10 +388,9 @@
   .spark i { background: white; }
   .phone { width: 49%; left: 26%; top: 5%; height: 85%; }
   .match { top: 31%; left: 2%; width: 27%; padding: 1.8cqw; }
-  .portraits img { width: 10cqw; height: 10cqw; }
-  .gaming { width: 42%; right: 1%; top: 33%; transform: rotate(8deg); }
-  .karting { display: none; }
-  .basketball { right: auto; left: 13%; top: 77%; width: 42%; transform: rotate(-7deg); }
+  .featuredPlan { width: 42%; right: 1%; top: 33%; transform: rotate(8deg); }
+  .screening { display: none; }
+  .tennis { right: auto; left: 13%; top: 77%; width: 42%; transform: rotate(-7deg); }
   .previewLabel { color: #f0edff; }
   .mobileActions { display: grid; gap: .625rem; padding-top: var(--irl-space-2); }
   .mobileActions .button { min-height: 46px; border-radius: .8rem; }

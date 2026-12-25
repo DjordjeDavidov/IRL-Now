@@ -3,7 +3,8 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { authConfig, providerEnabled, RECOVERY_COOKIE } from "@/lib/auth/config";
+import { authConfig, providerAllowed, RECOVERY_COOKIE } from "@/lib/auth/config";
+import { socialProviderAvailability } from "@/lib/auth/providers";
 import { endSupabaseSession, recoveryAuthClient, serverAuthClient, verifiedSupabaseUser } from "@/lib/auth/supabase-server";
 import { linkLegacyAccount, rejectOldAppTokens, type AuthDestination } from "@/lib/auth/identity";
 import { fromZodError, loginSchema, newPasswordSchema, type FormState } from "@/lib/validation";
@@ -40,7 +41,8 @@ export async function startSocialAction(form: FormData) {
   const returnTo = form.get("returnTo") === "register" ? "/register" : "/login";
   const failure = `${returnTo}?notice=oauth`;
   const config = authConfig();
-  if ((provider !== "google" && provider !== "apple") || !config || !providerEnabled(provider)) redirect(failure);
+  if ((provider !== "google" && provider !== "apple") || !config || !providerAllowed(provider)) redirect(failure);
+  if (!(await socialProviderAvailability())[provider]) redirect(failure);
   let url: string | null = null;
   try {
     const client = await serverAuthClient();

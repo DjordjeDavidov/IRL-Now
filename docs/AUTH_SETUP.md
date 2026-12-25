@@ -10,10 +10,12 @@ IRL-103 is implemented locally and gated. Start with a separate Supabase project
 | `IRL_AUTH_SITE_URL` | Canonical app origin such as `https://staging.example.com`, with no path, query or credentials. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Same environment's Supabase project origin. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Same project's publishable key. The code also supports its legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`. |
-| `IRL_AUTH_GOOGLE`, `IRL_AUTH_APPLE` | Set each to `true` after configuring that provider. With the flag unset, the corresponding control is disabled with an explanation. |
+| `IRL_AUTH_GOOGLE`, `IRL_AUTH_APPLE` | Optional. In Supabase mode, provider availability comes from the project's Auth settings and refreshes at most once per minute. Set either to `false` to disable that provider in the app. |
 | `IRL_TERMS_URL`, `IRL_PRIVACY_URL` | Approved HTTPS document URLs or live, approved site-relative routes. Verify both destinations before enabling public registration. |
 
 The existing database and Supabase Storage settings remain in use. Auth uses only the publishable key. Store credentials in the appropriate environment's configuration and never expose service-role configuration in client bundles.
+
+For local testing, set `IRL_AUTH_SITE_URL` to the exact loopback origin used in the browser, including the port. Google and Apple OAuth store their PKCE verifier on that host. Add the corresponding callback URLs to the project's redirect allowlist. Activate Supabase mode for normal use after verifying the additive schema on the database used by that environment.
 
 ## Supabase Dashboard
 
@@ -39,14 +41,14 @@ Use the [Supabase SSR guide](https://supabase.com/docs/guides/auth/server-side/c
 
 1. In Google Auth Platform, configure branding, support contact, audience and authorized domains. Add test users while the OAuth app is in testing. Request the default OpenID Connect scopes `openid`, `email` and `profile`.
 2. Create a **Web application** OAuth client. Set **Authorized redirect URIs** to the exact Google callback shown by Supabase, normally `https://<project-ref>.supabase.co/auth/v1/callback`. The custom app's `/auth/callback` is on Supabase's allowlist in the previous section.
-3. In **Supabase → Authentication → Sign In / Providers → Google**, enter the Google client ID and secret and enable the provider. Enable `IRL_AUTH_GOOGLE` and test a new verified account, returning account, collision, cancellation and blocked account in staging.
+3. In **Supabase → Authentication → Sign In / Providers → Google**, enter the Google client ID and secret and enable the provider. Test a new verified account, returning account, collision, cancellation and blocked account in staging.
 4. Complete applicable Google publishing and branding reviews before public use. [Supabase Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) · [Google branding](https://developers.google.com/identity/branding-guidelines)
 
 ## Apple Developer
 
 1. Enable **Sign in with Apple** on a primary App ID. Create a **Services ID** for the website and associate it with that primary App ID. Register the Supabase Auth callback hostname and full HTTPS return URL displayed by Supabase, normally `https://<project-ref>.supabase.co/auth/v1/callback`. Use the corresponding custom domain if the project uses one.
 2. Create a Sign in with Apple key for that primary App ID. Use the Team ID, Key ID, Services ID and private key to generate the Apple client-secret JWT using the supported Supabase procedure. Enter the Services ID and generated secret under **Supabase → Authentication → Sign In / Providers → Apple**. Schedule rotation before the six-month maximum expiry. Keep the private signing key in secure operator storage.
-3. Register approved sender domains or addresses for Apple's private email relay when emailing relay addresses. Test **Share My Email** and **Hide My Email**, a returning user, cancellation and account linking. Enable `IRL_AUTH_APPLE` for the configured environment. [Supabase Apple setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-apple) · [Apple branding](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple/)
+3. Register approved sender domains or addresses for Apple's private email relay when emailing relay addresses. Test **Share My Email** and **Hide My Email**, a returning user, cancellation and account linking. [Supabase Apple setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-apple) · [Apple branding](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple/)
 
 ## Identity, staging acceptance and rollback
 

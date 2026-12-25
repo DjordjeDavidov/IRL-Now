@@ -4,9 +4,10 @@ Dates use Europe/Belgrade. Preserve previous entries; append corrections or supe
 
 ## Current handoff - 2026-12-25
 
+- **IRL-102/103/104 corrections** are implemented locally / Review. Google OAuth initiation passed from both auth screens with the configured Supabase project. Normal auth cutover is blocked on the missing identity columns in the configured database. The unified theme preference and revised landing examples are ready for review.
 - **IRL-102 landing follow-up** is implemented locally / Review. The public page now includes sample search, an interactive Belgrade preview, example people/community/plan cards, a registration CTA and a footer. Approved Terms and Privacy Policy destinations are still required for release.
 - Sprint **1**, combined iterations **1.2 and 1.3**, IRL-103 and IRL-104 implemented locally / Review. Supabase Auth cutover remains gated. Landing V2 and the public fictional demo remain available.
-- Branch `main`, HEAD `4135470657204c7b8991348f6b64d83bd0583ec4`. GitHub `DjordjeDavidov/IRL-Now`. Checkout remains at `C:/Users/User/Desktop/SyncUp/SyncUp`.
+- Branch `main`, HEAD `fb72d640ed6ac18f23dd9d285051d18aeba72e0a`. GitHub `DjordjeDavidov/IRL-Now`. Checkout remains at `C:/Users/User/Desktop/SyncUp/SyncUp`.
 - Sprint 0 implementation is retained. Authenticated browser and database verification and private media storage enforcement remain open. IRL-003 reliability is deferred to later QA.
 - Staging needs an isolated Supabase project and migrated database, SMTP, configured providers, recovery operations and approved legal URLs. See [Auth setup](AUTH_SETUP.md).
 - **Next iteration: Onboarding redesign**.
@@ -214,6 +215,26 @@ Both photos were created using built-in ImageGen and encoded locally as 900 × 6
 - [Luka cover](../public/landing/luka.webp). Prompt: “Use case: photorealistic-natural. Asset type: wide IRL Now search result cover photo for Luka, a wholly fictional adult person. One candid editorial lifestyle portrait of a smiling young adult man with loose dark brown curls and dark hoodie, laughing lightly and looking toward someone off-camera. Upper body in frame from mid-chest upward, photographed from straight at eye level from a few feet away, realistic natural skin and warm expression. Outdoor contemporary Belgrade café terrace softly blurred in neutral late afternoon light, photographic detail. Landscape 3:2, with the face at center-right and enough room all around it for crops at 2:1 and 1.4:1 without losing face or hair. Balanced authentic lighting. No writing, logos, watermarks, decorative graphics, borders, or additional visible people.”
 
 Next iteration is **Onboarding redesign**.
+
+## IRL-102 / iteration 3 and IRL-103/104 follow-up - Landing examples, Google and theme
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `fb72d640ed6ac18f23dd9d285051d18aeba72e0a`. Implemented locally / Review.
+
+- The original Google buttons used a local flag even when Google was enabled at Supabase. The running localhost instance also had legacy auth mode and no configured app callback origin. `lib/auth/providers.ts` now reads provider availability from the configured project's public Auth settings in Supabase mode. Both Login and Register use the existing OAuth action and PKCE callback. App flags may disable either provider explicitly. The configured project reported Email and Google enabled, Apple disabled, and email confirmation enabled.
+- A read-only schema check of the configured database found neither `supabase_auth_id` nor `auth_tokens_valid_after`. In a separate local run with Supabase mode and a loopback callback origin, both Google controls reached Google's authorization endpoint through the configured project. The browser held an HTTP-only PKCE verifier, sent the expected app callback URL, and received a successful Google HTTP response. Local cancellation returned to the originating screen. Full sign-in, registration, callback completion and redirect-allowlist acceptance remain pending a migrated development database and a test account. The existing developer session mode was kept in place. No migration or user record change was made. See [the auth setup and migration gates](AUTH_SETUP.md).
+- Landing and shared auth illustrations use a group activity photo and explicitly label the percentage as an activity or interest match. Alex's example profile includes a new portrait, hiking, photography, horror films and a short bio. The demo and previews include tennis, photo walks, language exchange and live music. Gaming and karting remain available in the fictional demo.
+- `app/layout.tsx` applies the validated theme cookie in server-rendered HTML. `components/theme-preference.tsx` provides the shared System, Light and Dark controls. Landing, account pages and legacy app styles use the same preference. The app retains the legacy layouts and their shared surfaces use the themed palette.
+- Headless Chrome verified all three public pages in light and dark at 375, 390, 768, 1024 and 1440 CSS px. Verified client navigation, reload persistence, the server-rendered preference, automatic updates after changing the device scheme, provider artwork, sample content and the legacy palette on a synthetic fixture. No authenticated browser session was used for the legacy palette check.
+- `npm.cmd run test:security` passed **36/36**. Typecheck, production build and `git diff --check` passed. ESLint reported 0 errors and 8 existing warnings. No commit, push, deployment or Onboarding Redesign work.
+
+### ImageGen assets
+
+The following built-in ImageGen outputs were optimized as local WebP files.
+
++- [hiking.webp](../public/landing/hiking.webp). “Use case: photorealistic-natural. Small horizontal website photo of four fictional adult friends with a mix of genders hiking together near Belgrade. Candid moment on a woodland overlook, all four clearly part of the same relaxed group, wearing daypacks, talking about a trail map and one holding a camera. Friends in an activity, not a romantic or couple pose. Frame from waist up with everyone visible, leave some room around faces, green and golden natural daylight, human editorial photography. Landscape 3:2, no lettering, branding or graphic overlays.”
+- [alex.webp](../public/landing/alex.webp). “Use case: photorealistic-natural. Fictional profile avatar for Alex, an adult Belgrade hobby photographer and weekend hiker. A friendly thoughtful person with short dark hair and round glasses, light windbreaker, smiling slightly at the camera outdoors beside trees. Casual editorial photo, natural skin texture and overcast daylight, centered loose head-and-shoulders crop suitable for a circular avatar, single person. Square, no text, branding or graphic overlays.”
+- [language.webp](../public/landing/language.webp). “Use case: photorealistic-natural. Landscape 3:2 editorial photo for a fictional Belgrade language-exchange meetup. Five adult friends at a long communal table in an independent coffee shop, exchanging conversation and notes, ceramic cups, one open blank notebook. Natural candid group scene, warmth, broad participation, no romantic posing. Soft window light, realistic textures, no legible text, logos or graphics.”
+- [tennis.webp](../public/landing/tennis.webp). “Use case: photorealistic-natural. Landscape 3:2 editorial photo for a fictional social tennis meetup. View across a clay tennis court at a low angle near golden hour, two adult recreational players on opposite sides of a net warming up, visible rackets and a tennis ball, friendly everyday community sports scene. Strong simple composition with visible court markings for a map thumbnail, natural light, no logos, text or graphic overlays.”
 
 ## Future iteration entry template
 

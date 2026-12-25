@@ -1,16 +1,9 @@
 .extension {
   --match-bg: #dbf4ce;
   --match-ink: #203b17;
-  --map-text: #292a2b;
-  --map-text-halo: #f1eee7;
-  --river-text: #175a88;
-}
-@media (prefers-color-scheme: dark) {
-  .extension {
-    --map-text: #e4e6e4;
-    --map-text-halo: #22282d;
-    --river-text: #9bdbff;
-  }
+  --map-text: light-dark(#292a2b, #e4e6e4);
+  --map-text-halo: light-dark(#f1eee7, #22282d);
+  --river-text: light-dark(#175a88, #9bdbff);
 }
 
 .section {
@@ -380,11 +373,11 @@
 .personTop { display: flex; align-items: center; gap: .35rem .6rem; flex-wrap: wrap; }
 .personAvatar { width: clamp(3.65rem, 12vw, 7.3rem); aspect-ratio: 1; border-radius: 50%; }
 .personIdentity h3 { display: inline-block; }
-.personIdentity span { display: inline-block; font-size: .79rem; color: var(--irl-muted); }
 .personIdentity { min-width: 0; }
 .personInterests { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .55rem; padding-top: .6rem; margin-top: .7rem; border-top: 1px solid var(--irl-border); }
 .personInterests p { margin: 0; color: var(--irl-muted); font-size: .78rem; }
 .personInterests .interests { margin-top: 0; }
+.personBio { margin: .7rem 0 0; color: var(--irl-muted); font-size: clamp(.8rem, 1.3vw, .93rem); line-height: 1.5; }
 .peoplePhoto { aspect-ratio: 1.43; }
 .communityCard, .activityCard {
   display: grid;
@@ -458,7 +451,6 @@
   .personTop { display: grid; grid-template-columns: minmax(4.5rem, 40%) minmax(0, 1fr); gap: .35rem .95rem; }
   .personAvatar { width: min(100%, 9.25rem); grid-row: span 2; }
   .personIdentity { align-self: end; }
-  .personIdentity span { display: block; }
   .personTop .match { align-self: start; }
   .personInterests { margin-top: 1.1rem; padding-top: .7rem; }
   .communityCard { display: flex; flex-direction: column; align-items: stretch; }
@@ -501,5 +493,5 @@
   .activityCard .exampleTag { position: static; }
   .peopleCard .peoplePhoto { aspect-ratio: 2; margin-bottom: .72rem; }
   .personTop { min-height: 9rem; }
-  .personInterests { display: grid; align-content: end; flex: 1; row-gap: .45rem; }
+  .personInterests { display: grid; row-gap: .45rem; }
 }

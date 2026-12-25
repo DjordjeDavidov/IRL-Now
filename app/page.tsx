@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { brandIcons, LandingHeader } from "@/components/landing/brand";
-import { categories, categoryImage } from "@/components/landing/categories";
+import { landingCategories, categoryImage } from "@/components/landing/categories";
 import { LandingExtension, LandingFooter } from "@/components/landing/landing-extension";
 import { ProductShowcase } from "@/components/landing/product-showcase";
 import styles from "@/components/landing/landing.module.css";
@@ -46,7 +46,7 @@ export default async function LandingPage() {
         </div>
         <nav className={`${styles.frame} ${styles.categorySection}`} aria-label="Explore activity categories">
           <ul className={styles.categoryStrip}>
-            {categories.map(({ id, label, icon: Icon }) => (
+            {landingCategories.map(({ id, label, icon: Icon }) => (
               <li key={id}>
                 <Link href={`/demo?category=${id}`} className={styles.categoryTile}>
                   <Image src={categoryImage(id)} alt="" fill sizes="(min-width: 1440px) 212px, (min-width: 601px) 16vw, 220px" />

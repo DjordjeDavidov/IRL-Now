@@ -13,11 +13,13 @@ function load(file, mocks = {}) {
   }).outputText;
   const exports = {};
   vm.runInNewContext(code, {
+    AbortSignal,
     exports,
     Buffer,
     Error,
     TextEncoder,
     URL,
+    fetch: mocks.fetch,
     process: mocks.process ?? { env: {} },
     require(name) {
       if (name in mocks) return mocks[name];
@@ -878,6 +880,7 @@ test("recovery POST consumes the staged token once and revokes older application
     zod,
     "@/lib/validation": validation,
     "@/lib/auth/config": { RECOVERY_COOKIE: "synthetic-recovery-cookie" },
+    "@/lib/auth/providers": {},
     "next/navigation": { redirect: mockRedirect },
     "next/headers": { cookies: async () => ({
       get: () => staged ? { value: "synthetic-recovery-marker" } : undefined,
@@ -908,5 +911,65 @@ test("recovery POST consumes the staged token once and revokes older application
   await assert.rejects(action.resetPasswordAction({}, form), /redirect:\/login\?notice=reset/);
   assert.deepEqual(operations, ["cutoff", "update", "global", "cutoff", "cleanup"]);
   await assert.rejects(action.resetPasswordAction({}, form), /redirect:\/reset-password\?notice=expired/);
+});
+
+test("configured Supabase discovers Google and Apple without redundant opt-in flags", async () => {
+  const env = {
+    NEXT_PUBLIC_SUPABASE_URL: "https://auth.example.invalid",
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "synthetic-publishable-key",
+    IRL_AUTH_SITE_URL: "http://localhost:3000",
+  };
+  const config = load("lib/auth/config.ts", { process: { env } });
+  let requests = 0;
+  let external = { google: true, apple: false };
+  const providers = load("lib/auth/providers.ts", {
+    "./config": config,
+    fetch: async (url, options) => {
+      requests++;
+      assert.equal(url.href, "https://auth.example.invalid/auth/v1/settings");
+      assert.equal(options.headers.apikey, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
+      return { ok: true, json: async () => ({ external }) };
+    },
+  });
+  const read = async () => ({ ...await providers.socialProviderAvailability() });
+  assert.deepEqual(await read(), { google: false, apple: false });
+  assert.equal(requests, 0);
+  env.IRL_AUTH_MODE = "supabase";
+  assert.deepEqual(await read(), { google: true, apple: false });
+  external = { google: true, apple: true };
+  env.IRL_AUTH_GOOGLE = "false";
+  assert.deepEqual(await read(), { google: false, apple: true });
+});
+
+test("unreachable provider settings and unsafe callback origins keep social sign-in unavailable", async () => {
+  const env = {
+    IRL_AUTH_MODE: "supabase",
+    NEXT_PUBLIC_SUPABASE_URL: "https://auth.example.invalid",
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "synthetic-publishable-key",
+    IRL_AUTH_SITE_URL: "http://localhost:3000",
+  };
+  const config = load("lib/auth/config.ts", { process: { env } });
+  let requests = 0;
+  const providers = load("lib/auth/providers.ts", {
+    "./config": config,
+    fetch: async () => {
+      requests++;
+      throw new Error("synthetic service outage");
+    },
+  });
+  assert.deepEqual({ ...await providers.socialProviderAvailability() }, { google: false, apple: false });
+  assert.equal(requests, 1);
+  env.IRL_AUTH_SITE_URL = "http://remote.example.invalid";
+  assert.deepEqual({ ...await providers.socialProviderAvailability() }, { google: false, apple: false });
+  assert.equal(requests, 1);
+});
+
+test("theme preference is limited to light, dark and system", () => {
+  const { parseThemePreference } = load("lib/theme.ts");
+  assert.equal(parseThemePreference("light"), "light");
+  assert.equal(parseThemePreference("dark"), "dark");
+  for (const value of [undefined, null, "system", "DARK", "dark; Path=/"]) {
+    assert.equal(parseThemePreference(value), "system");
+  }
 });
 

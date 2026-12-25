@@ -1,13 +1,12 @@
 import Image from "next/image";
-import { ChevronRight, Flag, Gamepad2, MapPin, Music2, Plus, SlidersHorizontal, Utensils } from "lucide-react";
-import { BasketballIcon } from "./basketball-icon";
+import { Camera, CircleDot, Clapperboard, MapPin, Mountain, Music2, Plus, SlidersHorizontal, Utensils } from "lucide-react";
 import { categoryImage } from "./categories";
 import styles from "./landing.module.css";
 
 const pins = [
-  { name: "gamingPin", Icon: Gamepad2 },
-  { name: "basketballPin", Icon: BasketballIcon },
-  { name: "kartPin", Icon: Flag },
+  { name: "photoPin", Icon: Camera },
+  { name: "tennisPin", Icon: CircleDot },
+  { name: "trailPin", Icon: Mountain },
   { name: "musicPin", Icon: Music2 },
   { name: "foodPin", Icon: Utensils },
 ] as const;
@@ -30,48 +29,49 @@ export function ProductShowcase() {
         </div>
 
         <div className={`${styles.previewCard} ${styles.match}`}>
-          <div className={styles.portraits}>
-            <Image src="/landing/portrait-a.webp" width={96} height={96} alt="" unoptimized />
-            <Image src="/landing/portrait-b.webp" width={96} height={96} alt="" unoptimized />
+          <div className={styles.friendsPhoto}>
+            <Image src={categoryImage("hiking")} fill alt="" sizes="(min-width: 68rem) 150px, 25vw" />
           </div>
-          <span className={styles.matchScore}>92% match</span>
+          <span className={styles.matchScore}>92% activity match</span>
           <p className={styles.sharedLabel}>Shared interests</p>
-          <span className={styles.interest}><Gamepad2 /> Gaming</span>
-          <span className={styles.interest}><Flag /> Karting</span>
+          <span className={styles.interest}><Mountain /> Hiking</span>
+          <span className={styles.interest}><Camera /> Photography</span>
         </div>
 
-        <div className={`${styles.previewCard} ${styles.gaming}`}>
-          <div className={styles.gamingPhoto}>
-            <Image src={categoryImage("gaming")} fill alt="" sizes="(max-width: 600px) 35vw, (max-width: 1120px) 26vw, 250px" preload />
-            <span><Gamepad2 /></span>
+        <div className={`${styles.previewCard} ${styles.featuredPlan}`}>
+          <div className={styles.featuredPhoto}>
+            <Image src={categoryImage("music")} fill alt="" sizes="(max-width: 600px) 35vw, (max-width: 1120px) 26vw, 250px" preload />
+            <span><Music2 /></span>
           </div>
-          <div className={styles.gamingContent}>
-            <p>Friday LAN night · 19:00</p>
-            <div><span><MapPin /> Vračar Gaming Hub</span><span className={styles.mockJoin}>Join</span></div>
+          <div className={styles.featuredCopy}>
+            <p>Live music · 21:00</p>
+            <div><span><MapPin /> Savamala</span><span className={styles.mockJoin}>Join</span></div>
           </div>
         </div>
 
-        <div className={`${styles.previewCard} ${styles.miniCard} ${styles.karting}`}>
-          <div className={styles.miniPhoto}><Image src={categoryImage("karting")} fill alt="" sizes="100px" /></div>
+        <div className={`${styles.previewCard} ${styles.miniCard} ${styles.screening}`}>
+          <div className={styles.miniPhoto}><Image src={categoryImage("movies")} fill alt="" sizes="100px" /></div>
           <div className={styles.miniCopy}>
-            <p>Karting at Ada</p>
-            <span>Saturday · 20:00</span>
-            <span>8 spots left</span>
+            <p>Late horror screening</p>
+            <span>Saturday · 20:30</span>
+            <span>Dorćol</span>
           </div>
-          <span className={styles.miniIcon}><ChevronRight /></span>
+          <span className={styles.miniIcon}><Clapperboard /></span>
         </div>
 
-        <div className={`${styles.previewCard} ${styles.miniCard} ${styles.basketball}`}>
-          <div className={styles.miniPhoto}><Image src={categoryImage("basketball")} fill alt="" sizes="100px" /></div>
+        <div className={`${styles.previewCard} ${styles.miniCard} ${styles.tennis}`}>
+          <div className={styles.miniPhoto}><Image src={categoryImage("tennis")} fill alt="" sizes="100px" /></div>
           <div className={styles.miniCopy}>
-            <p>Pickup basketball</p>
-            <span>Saturday · 18:30</span>
+            <p>Park tennis</p>
+            <span>Saturday · 16:30</span>
             <span>Tašmajdan Courts</span>
           </div>
           <span className={styles.miniIcon}><Plus /></span>
         </div>
       </div>
-      <figcaption className={styles.previewLabel}>Product preview <span aria-hidden="true">·</span> Fictional activities</figcaption>
+      <figcaption className={styles.previewLabel}>Product preview <span aria-hidden="true">·</span> Fictional activities
+        <span className={styles.assistiveCopy}>A group of hikers with a 92% activity match based on their shared interests in hiking and photography.</span>
+      </figcaption>
     </figure>
   );
 }

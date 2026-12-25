@@ -23,8 +23,8 @@ export function authConfig() {
   return url && origin && key ? { url, key, origin } : null;
 }
 
-export function providerEnabled(provider: SocialProvider) {
-  return Boolean(authConfig()) && (provider === "google" ? process.env.IRL_AUTH_GOOGLE : process.env.IRL_AUTH_APPLE) === "true";
+export function providerAllowed(provider: SocialProvider) {
+  return (provider === "google" ? process.env.IRL_AUTH_GOOGLE : process.env.IRL_AUTH_APPLE) !== "false";
 }
 
 export function legalUrl(value: string | undefined) {

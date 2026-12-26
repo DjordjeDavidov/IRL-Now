@@ -123,6 +123,7 @@ export function mapPostRecordToPost(post: PostRecord, currentUserId: string): Sy
     },
     content: post.content,
     locationText: post.location_text,
+    contentDate: post.post_type === "STANDARD_POST" || post.post_type === "COMMUNITY_POST" || post.post_type === "ALERT_POST" ? post.starts_at : null,
     imageUrl: post.image_url,
     createdAt: post.created_at,
     likesCount: post.post_likes.length,

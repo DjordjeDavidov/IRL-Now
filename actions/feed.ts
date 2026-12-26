@@ -1,16 +1,22 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { initialInteractionState, InteractionState } from "@/lib/interaction-state";
 import { destroySession } from "@/lib/session";
 import { commentSchema, FormState, fromZodError, postSchema } from "@/lib/validation";
+import { composerTime, readCreateType } from "@/lib/create-content";
 import { getImageUploadError } from "@/lib/image-upload";
 import { invite_visibility } from "@/lib/prisma-generated";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { activityWithHost, managePlan, revalidatePlanSurfaces } from "@/server/plan-mutations";
 import { changeActivityParticipation } from "@/server/activity-participation";
-import { visibleCommunityWhere, visiblePostWhere } from "@/server/content-access";
+import { activityIdPattern } from "@/server/plan-queries";
+import { visiblePostWhere } from "@/server/content-access";
+import { findCreateCommunity, linkablePlanWhere } from "@/server/create-queries";
+import { supportedPostPhoto, uploadPrivatePostPhoto } from "@/server/post-media";
 import { uploadImage } from "@/server/storage";
 
 function refreshPostSurfaces() {
@@ -18,30 +24,19 @@ function refreshPostSurfaces() {
   revalidatePath("/profile");
   revalidatePath("/explore");
   revalidatePath("/communities/[slug]", "page");
-  revalidatePath("/explore");
-  revalidatePath("/communities/[slug]", "page");
   revalidatePath("/profile/[username]", "page");
+  revalidatePath("/posts/[id]", "page");
 }
 
-function refreshActivitySurfaces(activityId: string) {
-  revalidatePath("/activity");
-  revalidatePath(`/activity/${activityId}`);
-  refreshPostSurfaces();
-}
-
-async function getOwnedPostOrThrow(postId: string, userId: string) {
-  const post = await prisma.posts.findFirst({
+async function getOwnedPost(postId: string, userId: string) {
+  if (!activityIdPattern.test(postId)) return null;
+  return prisma.posts.findFirst({
     where: visiblePostWhere(userId, { id: postId, author_id: userId }),
     include: {
       activities: true,
     },
   });
 
-  if (!post || post.author_id !== userId) {
-    throw new Error("You can only manage your own posts.");
-  }
-
-  return post;
 }
 
 export async function createPostAction(_: FormState, formData: FormData): Promise<FormState> {
@@ -92,63 +87,65 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
     return fromZodError(parsed.error);
   }
 
+  const legacyPlan = parsed.data.postType === "invite_post" || parsed.data.postType === "activity_post";
+  const inviteVisibility = parsed.data.postType !== "activity_post" && parsed.data.inviteVisibility === "followers_friends"
+    ? invite_visibility.FOLLOWERS_FRIENDS
+    : invite_visibility.PUBLIC;
+  const isUnified = formData.has("composerType");
+  const composerType = readCreateType(formData.get("composerType"));
+  const postTime = isUnified && (composerType === "post" || composerType === "alert")
+    ? composerTime(composerType, getTextValue("contentTime")) : null;
+  const deadline = isUnified && composerType === "poll" ? composerTime("poll", getTextValue("pollDeadline")) : null;
+  if (isUnified && (composerType === "post" || composerType === "alert") && getTextValue("contentTime") && !postTime) {
+    return { message: "Choose a valid date and time.", errors: { contentTime: ["Choose a valid date and time."] } };
+  }
+  if (isUnified && composerType === "poll" && getTextValue("pollDeadline") && (!deadline || deadline.getTime() <= Date.now())) {
+    return { message: "Choose a future voting deadline.", errors: { pollDeadline: ["Choose a future voting deadline."] } };
+  }
+  const postId = randomUUID();
+
   try {
-    let targetCommunity:
-      | {
-          id: string;
-          slug: string;
-          community_members: {
-            role: string;
-          }[];
-        }
-      | null = null;
+    if (parsed.data.communityId && !activityIdPattern.test(parsed.data.communityId)) {
+      return { message: "Choose a valid community." };
+    }
+    const targetCommunity = parsed.data.communityId
+      ? await findCreateCommunity(currentUser.id, { id: parsed.data.communityId }) : null;
+    if (parsed.data.communityId && !targetCommunity) {
+      return { message: "You need to be a community member to publish there." };
+    }
 
-    if (parsed.data.communityId) {
-      targetCommunity = await prisma.communities.findUnique({
-        where: { id: parsed.data.communityId, AND: [visibleCommunityWhere(currentUser.id)] },
-        select: {
-          id: true,
-          slug: true,
-          community_members: {
-            where: {
-              user_id: currentUser.id,
-            },
-            select: {
-              role: true,
-            },
-          },
-        },
-      });
-
-      if (!targetCommunity || targetCommunity.community_members.length === 0) {
-        return {
-          message: "You need to be a community member to publish there.",
-          success: false,
-        };
+    let linkedPlanId: string | undefined;
+    if (!legacyPlan && parsed.data.activityId) {
+      const linkedPlan = parsed.data.postType === "standard_post" && activityIdPattern.test(parsed.data.activityId)
+        ? await prisma.activities.findFirst({
+          where: { id: parsed.data.activityId, ...linkablePlanWhere(currentUser.id, targetCommunity?.id ?? null) },
+          select: { id: true, invite_visibility: true },
+        }) : null;
+      if (!linkedPlan || (inviteVisibility === "PUBLIC" && linkedPlan.invite_visibility !== "PUBLIC")) {
+        return { message: "Choose a plan you host with a compatible audience.", errors: { activityId: ["This plan is unavailable for this audience."] } };
       }
+      linkedPlanId = linkedPlan.id;
     }
 
-    const inviteVisibility =
-      parsed.data.inviteVisibility === "followers_friends"
-        ? invite_visibility.FOLLOWERS_FRIENDS
-        : invite_visibility.PUBLIC;
-
-    let imagePayload:
-      | {
-          path: string;
-          url: string;
-        }
-      | undefined;
-
+    const restricted = inviteVisibility !== "PUBLIC" || targetCommunity?.visibility === "PRIVATE" || currentUser.profile?.profile_visibility === "PRIVATE";
+    let imagePayload: { path: string; url: string } | undefined;
     if (image instanceof File && image.size > 0) {
-      imagePayload = await uploadImage({
-        file: image,
-        userId: currentUser.id,
-        kind: "post",
-      });
+      if ((restricted || isUnified) && !supportedPostPhoto(image.type)) {
+        return { message: "Choose a JPG, PNG, or WebP photo.", errors: { image: ["Choose a JPG, PNG, or WebP photo."] } };
+      }
+      if (restricted && legacyPlan) {
+        return { message: "Restricted plans use category artwork." };
+      }
+      const photo = restricted
+        ? await uploadPrivatePostPhoto(postId, image)
+        : await uploadImage({ file: image, userId: currentUser.id, kind: "post" });
+      if (!photo) {
+        return { message: "Private photo storage is unavailable. You can keep editing or remove the photo." };
+      }
+      imagePayload = photo;
     }
 
-    let activityId: string | undefined;
+    let activityId = linkedPlanId;
 
     if (parsed.data.postType === "invite_post" || parsed.data.postType === "activity_post") {
       activityId = parsed.data.activityId || undefined;
@@ -179,7 +176,7 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
         }
 
         const createdActivity = await prisma.activities.create({
-          data: {
+          data: activityWithHost({
             creator_id: currentUser.id,
             community_id: targetCommunity?.id,
             title: parsed.data.title ?? "Untitled activity",
@@ -191,14 +188,7 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
             image_url: imagePayload?.url,
             invite_visibility:
               parsed.data.postType === "invite_post" ? inviteVisibility : invite_visibility.PUBLIC,
-            status:
-              parsed.data.maxParticipants && parsed.data.maxParticipants <= 1 ? "FULL" : "OPEN",
-            activity_participants: {
-              create: {
-                user_id: currentUser.id,
-              },
-            },
-          },
+          }),
         });
 
         activityId = createdActivity.id;
@@ -207,11 +197,11 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
 
     await prisma.posts.create({
       data: {
+        id: postId,
         author_id: currentUser.id,
         community_id: targetCommunity?.id ?? (parsed.data.postType === "community_post" ? parsed.data.communityId : undefined),
         activity_id: activityId,
-        invite_visibility:
-          parsed.data.postType === "invite_post" ? inviteVisibility : invite_visibility.PUBLIC,
+        invite_visibility: inviteVisibility,
         post_type:
           parsed.data.postType === "alert_post"
             ? "ALERT_POST"
@@ -231,13 +221,13 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
         image_path: imagePayload?.path,
         image_url: imagePayload?.url,
         location_text: parsed.data.locationText,
-        starts_at: parsed.data.startsAt ? new Date(parsed.data.startsAt) : undefined,
+        starts_at: postTime ?? (parsed.data.startsAt ? new Date(parsed.data.startsAt) : undefined),
         max_participants: parsed.data.maxParticipants,
         poll_question: parsed.data.postType === "poll_post" ? parsed.data.pollQuestion : undefined,
-        poll_ends_at:
+        poll_ends_at: deadline ?? (
           parsed.data.postType === "poll_post" && parsed.data.pollEndsAt
             ? new Date(parsed.data.pollEndsAt)
-            : undefined,
+            : undefined),
         poll_options:
           parsed.data.postType === "poll_post"
             ? {
@@ -250,7 +240,8 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
       },
     });
 
-    refreshPostSurfaces();
+    if (activityId) revalidatePlanSurfaces(activityId);
+    else refreshPostSurfaces();
 
     if (targetCommunity?.slug) {
       revalidatePath(`/communities/${targetCommunity.slug}`);
@@ -266,7 +257,18 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
     message: "Published successfully.",
     errors: {},
     success: true,
+    redirectTo: `/posts/${postId}`,
   };
+}
+
+export async function publishContentAction(state: FormState, form: FormData): Promise<FormState> {
+  const type = readCreateType(form.get("composerType"));
+  if (type === "plan") return { message: "Choose a supported content type." };
+  form.set("postType", type === "post" ? "standard_post" : `${type}_post`);
+  for (const field of ["startsAt", "pollEndsAt", "maxParticipants"]) form.delete(field);
+  const result = await createPostAction(state, form);
+  if (result.success && result.redirectTo) redirect(result.redirectTo);
+  return result;
 }
 
 export async function toggleLikeAction(formData: FormData) {
@@ -311,9 +313,10 @@ export async function toggleSaveAction(formData: FormData) {
   const currentUser = await getCurrentUserOrRedirect();
   const postId = String(formData.get("postId"));
 
-  if (!await prisma.posts.findFirst({
-    where: visiblePostWhere(currentUser.id, { id: postId }), select: { id: true },
-  })) return;
+  const post = await prisma.posts.findFirst({
+    where: visiblePostWhere(currentUser.id, { id: postId }), select: { activity_id: true },
+  });
+  if (!post) return;
 
   const existing = await prisma.post_saves.findUnique({
     where: {
@@ -342,7 +345,8 @@ export async function toggleSaveAction(formData: FormData) {
     });
   }
 
-  refreshPostSurfaces();
+  if (post.activity_id) revalidatePlanSurfaces(post.activity_id);
+  else refreshPostSurfaces();
 }
 
 export async function createCommentAction(
@@ -475,7 +479,7 @@ export async function joinActivityPostAction(
   const currentUser = await getCurrentUserOrRedirect();
   const activityId = String(formData.get("activityId"));
   const result = await changeActivityParticipation(currentUser.id, activityId, "join");
-  if (result.status === "success") refreshActivitySurfaces(activityId);
+  if (result.status === "success") revalidatePlanSurfaces(activityId);
   return result;
 }
 
@@ -486,7 +490,7 @@ export async function leaveActivityPostAction(
   const currentUser = await getCurrentUserOrRedirect();
   const activityId = String(formData.get("activityId"));
   const result = await changeActivityParticipation(currentUser.id, activityId, "leave");
-  if (result.status === "success") refreshActivitySurfaces(activityId);
+  if (result.status === "success") revalidatePlanSurfaces(activityId);
   return result;
 }
 
@@ -496,28 +500,18 @@ export async function cancelActivityPostAction(
 ): Promise<InteractionState> {
   const currentUser = await getCurrentUserOrRedirect();
   const postId = String(formData.get("postId"));
-  const post = await getOwnedPostOrThrow(postId, currentUser.id);
+  const post = await getOwnedPost(postId, currentUser.id);
 
-  if (!post.activity_id || post.activities?.creator_id !== currentUser.id) {
+  if (!post?.activity_id || post.activities?.creator_id !== currentUser.id) {
     return {
       status: "error",
       message: "This post is not linked to a joinable plan.",
     };
   }
 
-  await prisma.activities.update({
-    where: { id: post.activity_id },
-    data: {
-      status: "CANCELLED",
-    },
-  });
-
-  refreshActivitySurfaces(post.activity_id);
-
-  return {
-    status: "success",
-    message: "Plan cancelled.",
-  };
+  const result = await managePlan(currentUser.id, post.activity_id, null);
+  if (result.status === "success") revalidatePlanSurfaces(post.activity_id);
+  return result;
 }
 
 export async function deleteOwnPostAction(
@@ -526,17 +520,13 @@ export async function deleteOwnPostAction(
 ): Promise<InteractionState> {
   const currentUser = await getCurrentUserOrRedirect();
   const postId = String(formData.get("postId"));
-  const post = await getOwnedPostOrThrow(postId, currentUser.id);
+  const post = await getOwnedPost(postId, currentUser.id);
+
+  if (!post) return { status: "error", message: "This post is unavailable." };
 
   await prisma.posts.delete({
     where: { id: post.id },
   });
-
-  if (post.activity_id && post.activities?.creator_id === currentUser.id) {
-    await prisma.activities.delete({
-      where: { id: post.activity_id },
-    }).catch(() => null);
-  }
 
   refreshPostSurfaces();
 
@@ -557,9 +547,9 @@ export async function updateActivityPostAction(
   const locationText = String(formData.get("locationText") || "").trim();
   const startsAtValue = String(formData.get("startsAt") || "");
   const startsAt = startsAtValue ? new Date(startsAtValue) : null;
-  const post = await getOwnedPostOrThrow(postId, currentUser.id);
+  const post = await getOwnedPost(postId, currentUser.id);
 
-  if (!post.activity_id || post.activities?.creator_id !== currentUser.id) {
+  if (!post?.activity_id || post.activities?.creator_id !== currentUser.id) {
     return {
       status: "error",
       message: "Only invite and activity posts can be edited here.",
@@ -573,33 +563,14 @@ export async function updateActivityPostAction(
     };
   }
 
-  await prisma.$transaction([
-    prisma.posts.update({
-      where: { id: post.id },
-      data: {
-        title,
-        content,
-        location_text: locationText || null,
-        starts_at: startsAt,
-      },
-    }),
-    prisma.activities.update({
-      where: { id: post.activity_id },
-      data: {
-        title,
-        description: content,
-        location_text: locationText || null,
-        start_time: startsAt,
-      },
-    }),
-  ]);
-
-  refreshPostSurfaces();
-
-  return {
-    status: "success",
-    message: "Plan updated.",
-  };
+  if (title.length > 140 || content.length > 2000 || locationText.length > 255) {
+    return { status: "error", message: "The plan details are too long." };
+  }
+  const result = await managePlan(currentUser.id, post.activity_id, {
+    title, description: content, location_text: locationText || null, start_time: startsAt,
+  });
+  if (result.status === "success") revalidatePlanSurfaces(post.activity_id);
+  return result;
 }
 
 export async function logoutAction() {

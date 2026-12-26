@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { HomeAvatar, HomeThumbnail } from "@/components/home/home-media";
+import { formatPlanDate, planTimeZone } from "@/lib/plans";
 import { formatHomeActivityTime } from "@/lib/home-feed";
 import homeStyles from "@/components/home/home.module.css";
 import { LikeButton } from "@/components/post-like-button";
@@ -463,6 +464,11 @@ export function PostCard({
         </div>
         {post.community && <Link className={homeStyles.contextLink} href={`/communities/${post.community.slug}`}>{post.community.name}</Link>}
         {post.type === "alert_post" && <h2 className={homeStyles.postTitle}>{post.alert.title}</h2>}
+        {post.contentDate && <p className={homeStyles.meta}><CalendarClock aria-hidden="true" />
+          <time dateTime={post.contentDate.toISOString()}>
+            {post.type === "alert_post" ? formatPlanDate(post.contentDate) : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: planTimeZone }).format(post.contentDate)}
+          </time>
+        </p>}
         {post.content && <p className={homeStyles.postBody}>{post.content}</p>}
         {post.imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element

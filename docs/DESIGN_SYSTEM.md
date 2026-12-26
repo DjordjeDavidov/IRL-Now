@@ -112,6 +112,23 @@ Home inherits the Electric Iris neutral surfaces, Inter, and the existing wordma
 - Use `components/application-navigation/application-navigation.tsx` inside a surface that provides the shared theme tokens. It handles named icons, active links and unread counts, and accepts the existing composer and logout action. The Home page uses the compact variant of the existing post card. The navigation and compact feed have keyboard focus states and 44 px primary targets.
 - Each module has a loading, empty and error state. Keep the small-screen recommendation paths in Discover (People) and Communities. [Home Feed V2 screenshots](review/irl-home-v2/) use synthetic data in the actual authenticated interface.
 
+## Sprint 2.2–2.4 plan screens
+
+- The wizard uses three numbered steps followed by a review with links back to each section. Basics pairs the form with a live cover preview on desktop. Smaller screens stack the controls and preview. When & where uses a manual venue and city preview. Its date and time use the same Belgrade calendar as Home.
+- Plan details use a wide category or uploaded cover, a compact facts list, eligible avatars and a separate action column on desktop. Tablet and mobile stack those sections. Hosting, Going, Full, Cancelled and Ended have visible text labels. Leave and Cancel require confirmation in a dialog that opens as a bottom sheet on narrow screens.
+- My Plans groups upcoming items chronologically and shows a linked monthly calendar on desktop. Historical plans link to the detail page and label participation as signed up. The desktop host workspace separates the roster from capacity and settings. The roster keeps the host in a single Host row.
+- Create, Manage and Edit reuse the shared Inter font, Electric Iris tokens and Home navigation. The illustrated map, draft controls, end time, dedicated plan chat, Moments actions and participant-removal menus in the boards have no corresponding control in this batch. Past plan cards open the detail route at all widths. Restricted plans use category artwork. Edits keep the existing audience, and the change dialog directs hosts to contact participants separately.
+
+[Sprint 2 plan review captures](review/sprint-2-plans/).
+
+## Sprint 2.5 Unified Create
+
+- The global Create shortcut opens `/create` with Plan selected. All four forms share one Create header and the Plan, Post, Alert, Poll selector. Community shortcuts preserve their community scope. Community creation stays on the Communities page.
+- Post uses the final Unified Post Composer board. The photo spans the composer width and opens its crop, replace, and remove actions when selected. An empty photo area opens the file picker. On small screens, the composer and its publish action scroll with the form.
+- Description, entered location, experience date, and optional compatible hosted plan use existing post data. Friend tags need a post-to-user relationship. Connections uses the existing followers-and-friends policy. New restricted uploads use authenticated delivery from a configured private bucket.
+- The Plan form keeps the existing wizard and review. Alert and Poll use the same controls and typography. An in-app Back, Close, or type switch requests confirmation before discarding unsaved changes. In the Plan wizard, Back from a later step keeps the draft and returns to the preceding step.
+- Edit Plan exits to the corresponding Plan Details. My Plans links from both Home variants and Profile. Its Back link uses the known entry context and falls back to Home.
+
 ## Legacy authenticated implementation
 
 `app/globals.css` currently defines a legacy dark palette: primary `#4f46e5`, accent `#22c55e`, background `#0b1020`, surface `#12182b`, card `#172036`, border `#26314f`, primary text `#f8fafc`, secondary text `#94a3b8`, danger `#ef4444`. It also uses glass panels, glows, gradients and particles that differ from the approved direction.

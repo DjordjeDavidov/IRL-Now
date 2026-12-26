@@ -1,6 +1,6 @@
 # IRL Now project plan
 
-Last updated **2026-12-26** for Sprint 2, iteration 2.1 (Home Feed V2 and responsive application navigation). Current delivery steering supersedes the affected Revision 7 gates.
+Last updated **2026-12-26** for Sprint 2, iteration 2.5 (Unified Creation and Navigation Refinement). Current delivery steering supersedes the affected Revision 7 gates.
 
 ## Sources and reconciliation
 
@@ -64,7 +64,27 @@ The **Onboarding redesign is temporarily deferred** and remains in the backlog. 
 | Feed, activities and recommendations | Uses the existing authorization and recommendation rules, actual confirmed attendance, and two real feed views. Review browser evidence in [Progress](PROGRESS.md) and [Home review captures](review/irl-home-v2/). |
 | Legacy account linking recovery | The claim screen explains how to get help with the legacy password and links to reset the new provider password. A verified recovery flow for unlinked legacy credentials remains a release dependency. |
 
-The next gate is review and acceptance of Home Feed V2. The shared navigation can be adopted as subsequent screens are redesigned. No new ticket ID is assigned to this iteration.
+Home Feed V2 remains in review. Its shared navigation is used in the Sprint 2 plan routes. No new ticket ID is assigned to this iteration.
+
+## Sprint 2, iterations 2.2–2.4
+
+| Iteration | Status and scope |
+| --- | --- |
+| 2.2 Create Plan | Implemented locally / In review. `/activity/new` provides Basics, When & where, People and an editable review. Publication atomically creates the plan, organizer registration and feed announcement. |
+| 2.3 Details and participation | Implemented locally / In review. The existing detail and join/leave routes show real capacity, eligible people, visibility and plan states. |
+| 2.4 My Plans and host management | Implemented locally / In review. `/my-plans` shows upcoming plans and registration history, with a desktop calendar. Hosts can manage, edit or cancel eligible plans through the existing activity route. |
+
+Browser evidence and implementation limits are recorded in [Progress](PROGRESS.md) and the [Sprint 2 screenshots](review/sprint-2-plans/). Drafts, end times, plan-specific chat, automated change notifications and private media storage need separate work. Onboarding redesign remains deferred. The next major phase is **Sprint 3 — Discover & Map**, subject to review of this batch.
+
+## Sprint 2, iteration 2.5 - Unified Creation and Navigation Refinement
+
+**Implemented locally and ready for Sprint 2 review.**
+
+`/create` is the shared entry for Plan, Post, Alert and Poll. The existing plan wizard, publication rules and activity records are retained. Community actions preselect the content type and verify the originating membership. Edit Plan, Manage Plan and My Plans use explicit return destinations.
+
+The photo-first Post composer supports optional location, date and an eligible hosted plan through existing fields. Friend tags require a post-to-user data relationship. Restricted post photos require an existing private storage bucket configured by `IRL_PRIVATE_POST_MEDIA_BUCKET`. Older media assets and private plan cover storage remain separate release work.
+
+See [Progress](PROGRESS.md) and the [Unified Create captures](review/sprint-2-create/) for review evidence. **Sprint 3 — Discover & Map** is the next development phase. Onboarding redesign remains deferred.
 
 ## Revision 7 delivery sequence
 
@@ -73,7 +93,7 @@ The next gate is review and acceptance of Home Feed V2. The shared navigation ca
 | 0 | Source audit, security and core stabilization, including IRL-008/009/010 and the IRL-011 baseline. |
 | 1 | Public Landing V2 (IRL-102), staged Supabase Auth integration (IRL-103) and shared authentication redesign (IRL-104), with onboarding redesign temporarily deferred. |
 | 1B | Review the IRL-001/002 implementation and outstanding database/browser acceptance. IRL-003 reliability is deferred to later QA. |
-| 2 | Activity lifecycle and Home. Iteration 2.1 implements Home Feed V2 and responsive navigation. Review activity permissions, host and participant states, and the separate capacity acceptance gates. |
+| 2 | Home Feed V2, activity lifecycle and Unified Create. Iterations 2.1–2.5 are implemented locally. Review the browser evidence for plan participation, protected photos, the four content types and navigation. |
 | 3 | Discover and map. Unify list/map filters and search, with a map event horizon of at most seven days and today/tomorrow prioritized. |
 | 4 | Communities 2.0. My Communities, Upcoming, recommendations, membership and visibility. |
 | 5 | Profiles, connections and business foundation. Verify existing follow semantics and establish business ownership and official events. |

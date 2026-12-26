@@ -93,6 +93,12 @@ export function ProfileHeader({
                   <Pencil className="h-4 w-4" />
                   Edit Profile
                 </Link>
+                <Link
+                  className="inline-flex items-center rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold text-slate-100 hover:bg-white/10"
+                  href="/my-plans?from=profile"
+                >
+                  My Plans
+                </Link>
                 <button
                   className="inline-flex items-center gap-2 rounded-2xl bg-[linear-gradient(135deg,#6366f1,#8b5cf6)] px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_34px_rgba(99,102,241,0.28)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_20px_44px_rgba(99,102,241,0.34)]"
                   type="button"

@@ -51,6 +51,7 @@ export type BasePost = {
   imageUrl: string | null;
   createdAt: Date;
   locationText?: string | null;
+  contentDate?: Date | null;
   likesCount: number;
   likedByCurrentUser: boolean;
   savedByCurrentUser: boolean;

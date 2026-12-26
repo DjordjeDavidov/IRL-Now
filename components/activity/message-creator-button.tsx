@@ -7,9 +7,10 @@ import { getOrCreateDirectConversationAction } from "@/actions/messages";
 
 type Props = {
   creatorId: string;
+  className?: string;
 };
 
-export function MessageCreatorButton({ creatorId }: Props) {
+export function MessageCreatorButton({ creatorId, className }: Props) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -17,7 +18,7 @@ export function MessageCreatorButton({ creatorId }: Props) {
   return (
     <div className="space-y-2">
       <button
-        className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:border-white/18 hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-70"
+        className={className ?? "inline-flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:border-white/18 hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-70"}
         disabled={isPending}
         onClick={() => {
           setError("");
@@ -26,8 +27,8 @@ export function MessageCreatorButton({ creatorId }: Props) {
               const result = await getOrCreateDirectConversationAction(creatorId);
               router.push(`/chats/${result.threadId}`);
               router.refresh();
-            } catch (caughtError) {
-              setError(caughtError instanceof Error ? caughtError.message : "Unable to message this creator right now.");
+            } catch {
+              setError("Unable to message this host right now.");
             }
           });
         }}

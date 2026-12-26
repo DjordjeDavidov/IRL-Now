@@ -1,9 +1,18 @@
 import "server-only";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { visibleActivityWhere } from "@/server/content-access";
 import type { InteractionState } from "@/lib/interaction-state";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export function inLockedActivity<T>(activityId: string, operation: (tx: Prisma.TransactionClient) => Promise<T>) {
+  return prisma.$transaction(async (tx) => {
+    // Join, leave, edit and cancellation serialize on the same activity row.
+    await tx.$queryRaw`SELECT id FROM activities WHERE id = ${activityId}::uuid FOR UPDATE`;
+    return operation(tx);
+  }, { isolationLevel: "ReadCommitted" });
+}
 
 export async function changeActivityParticipation(
   viewerId: string, activityId: string, intent: "join" | "leave",
@@ -12,10 +21,7 @@ export async function changeActivityParticipation(
   if (activityId.length !== 36 || !UUID.test(activityId)) return unavailable;
 
   try {
-    return await prisma.$transaction(async (tx): Promise<InteractionState> => {
-      // Every join/leave takes the same row lock. Read Committed gives the queries
-      // after the lock a fresh view of the last transaction's participant changes.
-      await tx.$queryRaw`SELECT id FROM activities WHERE id = ${activityId}::uuid FOR UPDATE`;
+    return await inLockedActivity(activityId, async (tx): Promise<InteractionState> => {
       const activity = await tx.activities.findFirst({
         where: { id: activityId, ...visibleActivityWhere(viewerId) },
         select: {
@@ -45,13 +51,16 @@ export async function changeActivityParticipation(
       }
 
       if (isCreator) return { status: "error", message: "Creators cannot leave their own plan." };
+      if (activity.status === "CANCELLED" || activity.status === "COMPLETED" || activity.start_time.getTime() <= Date.now()) {
+        return { status: "error", message: "This plan is closed." };
+      }
       if (!hasJoined) return { status: "error", message: "You have not joined this plan." };
       await tx.activity_participants.delete({ where: { activity_id_user_id: { activity_id: activityId, user_id: viewerId } } });
       if (activity.status === "FULL" && (activity.max_participants === null || count - 1 < activity.max_participants)) {
         await tx.activities.update({ where: { id: activityId }, data: { status: "OPEN" } });
       }
       return { status: "success", message: "You left the plan." };
-    }, { isolationLevel: "ReadCommitted" });
+    });
   } catch {
     return { status: "error", message: "Could not update your participation. Try again." };
   }

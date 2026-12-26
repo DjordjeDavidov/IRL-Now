@@ -86,10 +86,9 @@
 .drawerLinks a:hover, .drawerLinks button:hover { background: var(--irl-subtle); }
 .drawerLinks svg { width: 1.1rem; height: 1.1rem; flex: none; }
 .drawerCount { margin-inline-start: auto; color: var(--irl-primary); font-size: .8rem; }
-.composer { width: min(50rem, calc(100% - 1rem)); }
 
 @media (max-width: 767px) {
-  .dialog:not(.composer) {
+  .dialog {
     margin: auto auto 0;
     width: 100%;
     max-width: none;

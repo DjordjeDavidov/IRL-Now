@@ -69,7 +69,9 @@ export function PostOwnerActions({
         ) : null}
 
         {cancelAction ? (
-          <form action={cancelFormAction}>
+          <form action={cancelFormAction} onSubmit={(event) => {
+            if (!window.confirm("Cancel this plan? Sign-ups will close and the plan will stay in your history.")) event.preventDefault();
+          }}>
             <input name="postId" type="hidden" value={postId} />
             <InlineSubmit
               className="inline-flex items-center gap-2 rounded-xl border border-amber-300/14 bg-amber-400/10 px-3 py-2 text-xs font-semibold uppercase tracking-[0.16em] text-amber-200 transition-all duration-200 hover:border-amber-300/20"

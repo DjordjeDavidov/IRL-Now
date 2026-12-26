@@ -1,4 +1,4 @@
-import { toNavbarUser, toPostComposerUser } from "@/lib/user-projections";
+import { toNavbarUser } from "@/lib/user-projections";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarDays, MessageCircleMore, Pencil, Settings2, Sparkles, Users } from "lucide-react";
@@ -11,7 +11,6 @@ import {
 import {
   cancelActivityPostAction,
   createCommentAction,
-  createPostAction,
   deleteOwnPostAction,
   joinActivityPostAction,
   logoutAction,
@@ -20,7 +19,6 @@ import {
   updateActivityPostAction,
   voteOnPollAction,
 } from "@/actions/feed";
-import { CreatePostCard } from "@/components/create-post-card";
 import { MobileNav } from "@/components/mobile-nav";
 import { Navbar } from "@/components/navbar";
 import { PostCard } from "@/components/post-card";
@@ -267,8 +265,12 @@ export default async function CommunityPage({ params }: PageProps) {
               </section>
 
               {isMember ? (
-                <section className="animate-feed-in" id="community-composer">
-                  <CreatePostCard action={createPostAction} currentUser={toPostComposerUser(currentUser)} forcedCommunity={{ id: community.id, name: community.name, slug: community.slug }} />
+                <section className="surface-card space-y-3 rounded-3xl p-5" id="community-composer" aria-label="Create in this community">
+                  <h2 className="text-base font-semibold">Create in {community.name}</h2>
+                  <div className="flex flex-wrap gap-3">
+                    <Link className="rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold" href={`/create?type=post&community=${encodeURIComponent(community.slug)}`}>Write a post</Link>
+                    <Link className="rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white" href={`/create?type=plan&community=${encodeURIComponent(community.slug)}`}>Create plan</Link>
+                  </div>
                 </section>
               ) : null}
 

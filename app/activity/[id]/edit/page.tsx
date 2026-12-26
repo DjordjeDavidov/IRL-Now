@@ -1,0 +1,41 @@
+import { notFound, redirect } from "next/navigation";
+import { editPlanAction } from "@/actions/plans";
+import { EditPlanWorkspace } from "@/components/create/create-workspace";
+import { PlanShell } from "@/components/plans/plan-shell";
+import { planLocalTime, planState, planVisibilityLabel } from "@/lib/plans";
+import { getCurrentUserOrRedirect } from "@/server/auth";
+import { getPlan, getPlanOptions } from "@/server/plan-queries";
+
+export const metadata = { title: "Edit plan | IRL Now" };
+
+export default async function EditPlanPage({ params }: { params: Promise<{ id: string }> }) {
+  const [viewer, { id }] = await Promise.all([getCurrentUserOrRedirect(), params]);
+  const activity = await getPlan(viewer.id, id, true);
+  if (!activity) notFound();
+  const back = `/activity/${id}`;
+  const count = activity._count.activity_participants;
+  const state = planState(activity.status, activity.start_time, count, activity.max_participants, new Date());
+  if (state === "cancelled" || state === "ended") redirect(back);
+
+  const options = await getPlanOptions(viewer.id);
+  const community = activity.communities?.visibility === "PRIVATE";
+
+  return (
+    <PlanShell viewer={viewer}>
+      <EditPlanWorkspace action={editPlanAction.bind(null, id)} back={back} {...options}
+        edit={{
+          imageUrl: activity.image_url, count, visibility: planVisibilityLabel(activity.invite_visibility, activity.communities),
+          canUpload: activity.invite_visibility === "PUBLIC" && !community,
+        }}
+        initial={{
+          ...planLocalTime(activity.start_time),
+          title: activity.title, description: activity.description ?? "", categoryId: activity.activity_categories?.id ?? "",
+          city: activity.city ?? "", country: activity.country ?? "", venue: activity.location_text ?? "",
+          capacity: activity.max_participants?.toString() ?? "",
+          audience: community ? "community" : activity.invite_visibility === "FOLLOWERS_FRIENDS" ? "followers" : "public",
+          communityId: community ? activity.communities?.id ?? "" : "",
+        }}
+      />
+    </PlanShell>
+  );
+}

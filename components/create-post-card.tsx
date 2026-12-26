@@ -1,823 +1,174 @@
 "use client";
 
-import Link from "next/link";
-import {
-  AlertTriangle,
-  CalendarClock,
-  ChevronDown,
-  Globe2,
-  ImagePlus,
-  Loader2,
-  MapPin,
-  Plus,
-  Sparkles,
-  SquarePen,
-  Trash2,
-  Upload,
-  Users,
-  Vote,
-  X,
-} from "lucide-react";
-import { type FormEvent, useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
-import { getImageUploadError } from "@/lib/image-upload";
-import { type SyncUpPostType } from "@/lib/post-types";
-import { FormState } from "@/lib/validation";
-import { getInitials } from "@/lib/utils";
-
-type CommunityOption = {
-  id: string;
-  name: string;
-  slug?: string;
-};
+import { CalendarDays, Link2, MapPin, Plus, Trash2 } from "lucide-react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { HomeAvatar } from "@/components/home/home-media";
+import { PhotoField } from "@/components/create/photo-field";
+import type { DraftStatus } from "@/components/create/draft-guard";
+import type { CreateCommunity, CreateType, LinkablePlan } from "@/lib/create-content";
+import type { FormState } from "@/lib/validation";
+import planStyles from "@/components/plans/plans.module.css";
+import styles from "@/components/create/create.module.css";
 
 type Props = {
-  action: (state: FormState, formData: FormData) => Promise<FormState>;
-  currentUser: {
-    id: string;
-    username: string;
-    profile: {
-      full_name: string;
-      avatar_url: string | null;
-    } | null;
-    communities?: { id: string; name: string }[];
-    community_members?: { communities: { id: string; name: string } }[];
-  };
-  forcedCommunity?: CommunityOption | null;
+  type: Exclude<CreateType, "plan">;
+  action: (state: FormState, form: FormData) => Promise<FormState>;
+  author: { name: string; avatarUrl: string | null; profilePrivate: boolean };
+  community: CreateCommunity | null;
+  plans: LinkablePlan[];
+  onStatusChange: (status: DraftStatus) => void;
+  privatePhotos: boolean;
 };
 
-const initialState: FormState = {
-  message: "",
-  errors: {},
-  success: false,
-};
-
-const postTypeOptions: {
-  value: Exclude<SyncUpPostType, "community_post"> | "alert_post";
-  label: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { value: "standard_post", label: "Post", description: "Quick updates, photos, and conversation starters", icon: SquarePen },
-  { value: "alert_post", label: "Alert", description: "Important heads-up for your people or community", icon: AlertTriangle },
-  { value: "invite_post", label: "Invite", description: "Bring people into a plan", icon: Sparkles },
-  { value: "poll_post", label: "Poll", description: "Collect fast opinions", icon: Vote },
-  { value: "activity_post", label: "Activity", description: "Schedule an upcoming plan", icon: CalendarClock },
-];
-
-function surfaceClass(hasError: boolean) {
-  return hasError
-    ? "border-rose-400/45 bg-rose-500/10 shadow-[0_0_0_1px_rgba(248,113,113,0.18),0_0_24px_rgba(248,113,113,0.08)]"
-    : "border-white/8 bg-white/[0.03] focus-within:border-indigo-300/24 focus-within:bg-white/[0.05] focus-within:shadow-[0_0_0_1px_rgba(129,140,248,0.12),0_0_24px_rgba(99,102,241,0.08)]";
-}
-
-function baseInputClass(hasError: boolean) {
-  return `w-full outline-none transition-all duration-200 placeholder:text-slate-500 ${hasError ? "text-rose-50" : "text-slate-100"}`;
-}
-
-function FieldError({ error }: { error?: string | null }) {
-  if (!error) {
-    return null;
-  }
-
-  return <p className="text-sm text-rose-300">{error}</p>;
-}
-
-function FieldShell({
-  icon: Icon,
-  label,
-  error,
-  children,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  error?: string | null;
-  children: React.ReactNode;
-}) {
+function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <label className={`flex flex-col gap-3 rounded-2xl border px-4 py-4 transition-all duration-200 ${surfaceClass(Boolean(error))}`}>
-        <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-          <Icon className="h-3.5 w-3.5" />
-          {label}
-        </span>
-        {children}
-      </label>
-      <FieldError error={error} />
-    </div>
+    <label className={styles.field}>
+      <span>{label}</span>
+      {children}
+      {error && <small className={planStyles.fieldError} role="alert">{error}</small>}
+    </label>
   );
 }
 
-function SubmitButton({
-  postType,
-  disabled,
-}: {
-  postType: string;
-  disabled?: boolean;
+function OptionalRow({ icon, label, value, children, error }: {
+  icon: ReactNode; label: string; value?: string; error?: string; children: ReactNode;
 }) {
-  const { pending } = useFormStatus();
-  const label =
-    postType === "alert_post"
-      ? "Publish Alert"
-      : postType === "invite_post"
-        ? "Publish Invite"
-        : postType === "poll_post"
-          ? "Publish Poll"
-          : postType === "activity_post"
-            ? "Publish Activity"
-            : "Post";
-
-  return (
-    <button
-      className="rounded-2xl bg-[linear-gradient(135deg,rgba(99,102,241,1),rgba(59,130,246,0.92))] px-6 py-3 text-sm font-semibold text-white shadow-[0_16px_36px_rgba(99,102,241,0.32),0_0_18px_rgba(99,102,241,0.16)] transition-all duration-200 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-70"
-      disabled={pending || disabled}
-      type="submit"
-    >
-      {pending ? "Posting..." : label}
-    </button>
-  );
+  return <details className={styles.optionalRow} open={error ? true : undefined}>
+    <summary>{icon}<span>{label}</span><span className={styles.rowValue}>{value || "Add"}</span></summary>
+    <div className={styles.optionalBody}>{children}{error && <small className={planStyles.fieldError} role="alert">{error}</small>}</div>
+  </details>;
 }
 
-function UploadDropzone({
-  inputRef,
-  previewUrl,
-  fileName,
-  error,
-  isPreparing,
-  onSelectFile,
-  onRemove,
-}: {
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  previewUrl: string | null;
-  fileName: string | null;
-  error?: string | null;
-  isPreparing: boolean;
-  onSelectFile: (file: File | null) => Promise<void> | void;
-  onRemove: () => void;
-}) {
-  const [isDragOver, setIsDragOver] = useState(false);
+export function CreatePostCard({ type, action, author, community, plans, onStatusChange, privatePhotos }: Props) {
+  const [audience, setAudience] = useState<"public" | "followers_friends">("public");
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [location, setLocation] = useState("");
+  const [time, setTime] = useState("");
+  const [activityId, setActivityId] = useState("");
+  const [options, setOptions] = useState([{ id: 1, text: "" }, { id: 2, text: "" }]);
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const [working, setWorking] = useState(false);
+  const [changedOptions, setChangedOptions] = useState(false);
+  const nextOption = useRef(3);
+  const submitted = useRef(false);
+  const [attempted, setAttempted] = useState<string | null>(null);
+  const draftVersion = JSON.stringify([audience, title, content, location, time, activityId, options, photo?.url]);
+  const restricted = audience === "followers_friends" || community?.visibility === "PRIVATE" || author.profilePrivate;
+  const dirty = Boolean(title || content || location || time || activityId || photo || changedOptions || audience !== "public");
+  const usablePlans = plans.filter((plan) => audience !== "public" || plan.invite_visibility === "PUBLIC");
 
-  async function syncDroppedFile(file: File | null) {
-    if (inputRef.current) {
-      if (file) {
-        const transfer = new DataTransfer();
-        transfer.items.add(file);
-        inputRef.current.files = transfer.files;
-      } else {
-        inputRef.current.value = "";
-      }
+  const [state, submit, pending] = useActionState(async (previous: FormState) => {
+    if (photo && restricted && !privatePhotos) {
+      submitted.current = false;
+      return { message: "Private photo storage is unavailable. Remove the photo to publish to this audience." };
     }
-
-    await onSelectFile(file);
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <input accept="image/*" className="sr-only" name="image" onChange={(event) => void onSelectFile(event.target.files?.[0] ?? null)} ref={inputRef} type="file" />
-      <button
-        className={`relative block w-full cursor-pointer overflow-hidden rounded-2xl border border-dashed px-4 py-4 text-left transition-all duration-200 sm:px-6 ${
-          error ? "border-rose-400/40 bg-rose-500/10" : isDragOver ? "border-indigo-300/28 bg-indigo-400/10" : "border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.015))] hover:border-indigo-300/20 hover:bg-indigo-400/5"
-        }`}
-        onClick={() => inputRef.current?.click()}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setIsDragOver(true);
-        }}
-        onDragLeave={(event) => {
-          event.preventDefault();
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-            setIsDragOver(false);
-          }
-        }}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setIsDragOver(true);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          setIsDragOver(false);
-          void syncDroppedFile(event.dataTransfer.files?.[0] ?? null);
-        }}
-        type="button"
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-400/20 bg-indigo-400/10 text-indigo-200">
-            {isPreparing ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-100">{previewUrl ? "Image ready" : isPreparing ? "Processing image..." : "Add image"}</p>
-            <p className="text-xs text-muted-foreground">{previewUrl ? fileName ?? "Selected image" : isDragOver ? "Drop your image here" : "Click anywhere or drag and drop an image"}</p>
-          </div>
-        </div>
-        {previewUrl ? (
-          <div className="mt-4 overflow-hidden rounded-2xl border border-white/8 bg-slate-950/50">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img alt="Selected upload preview" className="max-h-72 w-full object-cover" src={previewUrl} />
-          </div>
-        ) : null}
-      </button>
-      {previewUrl ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <button className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-medium text-slate-200 transition-all duration-200 hover:border-indigo-300/20 hover:bg-indigo-400/10 hover:text-white" onClick={() => inputRef.current?.click()} type="button">
-            <Upload className="h-4 w-4" />
-            Change image
-          </button>
-          <button className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-medium text-slate-200 transition-all duration-200 hover:border-rose-300/24 hover:bg-rose-400/10 hover:text-rose-100" onClick={onRemove} type="button">
-            <X className="h-4 w-4" />
-            Remove image
-          </button>
-        </div>
-      ) : null}
-      <FieldError error={error} />
-    </div>
-  );
-}
-
-export function CreatePostCard({ action, currentUser, forcedCommunity = null }: Props) {
-  const [postType, setPostType] = useState<"standard_post" | "alert_post" | "invite_post" | "poll_post" | "activity_post">("standard_post");
-  const [titleValue, setTitleValue] = useState("");
-  const [contentValue, setContentValue] = useState("");
-  const [startsAtValue, setStartsAtValue] = useState("");
-  const [locationTextValue, setLocationTextValue] = useState("");
-  const [maxParticipantsValue, setMaxParticipantsValue] = useState("");
-  const [pollQuestionValue, setPollQuestionValue] = useState("");
-  const [pollEndsAtValue, setPollEndsAtValue] = useState("");
-  const [pollOptions, setPollOptions] = useState(["", ""]);
-  const [selectedCommunityId, setSelectedCommunityId] = useState(forcedCommunity?.id ?? "");
-  const [inviteVisibilityValue, setInviteVisibilityValue] = useState<"public" | "followers_friends">("public");
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
-  const [localImageError, setLocalImageError] = useState<string | null>(null);
-  const [isPreparingImage, setIsPreparingImage] = useState(false);
-  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
-  const [hasSubmitted, setHasSubmitted] = useState(false);
-  const [changedSinceSubmit, setChangedSinceSubmit] = useState<Record<string, boolean>>({});
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const createMenuRef = useRef<HTMLDivElement>(null);
-
-  const joinedCommunities = useMemo(() => {
-    const owned = currentUser.communities ?? [];
-    const joined = (currentUser.community_members ?? []).map((entry) => entry.communities);
-    return [...owned, ...joined.filter((community) => !owned.some((item) => item.id === community.id))];
-  }, [currentUser.communities, currentUser.community_members]);
-
-  const selectedCommunity = forcedCommunity ?? joinedCommunities.find((community) => community.id === selectedCommunityId) ?? null;
-  const selectedType = postTypeOptions.find((option) => option.value === postType) ?? postTypeOptions[0];
-  const SelectedTypeIcon = selectedType.icon;
-  const trimmedContent = contentValue.trim();
-  const trimmedTitle = titleValue.trim();
-  const trimmedPollQuestion = pollQuestionValue.trim();
-  const filledPollOptionsCount = pollOptions.filter((option) => option.trim().length > 0).length;
-  const hasImage = Boolean(previewUrl);
+    const form = new FormData();
+    form.set("composerType", type);
+    form.set("inviteVisibility", audience);
+    form.set("communityId", community?.id ?? "");
+    form.set("content", content);
+    if (type === "post") form.set("activityId", activityId);
+    if (type === "alert") form.set("title", title);
+    if (type === "poll") {
+      form.set("pollQuestion", title);
+      form.set("pollDeadline", time);
+      for (const option of options) form.append("pollOptions", option.text);
+    } else {
+      form.set("locationText", location);
+      form.set("contentTime", time);
+    }
+    if (photo) form.set("image", photo.file);
+    try {
+      return await action(previous, form);
+    } finally {
+      submitted.current = false;
+    }
+  }, { message: "" });
 
   useEffect(() => {
-    function handleOutsideClick(event: MouseEvent) {
-      if (!createMenuRef.current?.contains(event.target as Node)) {
-        setCreateMenuOpen(false);
-      }
-    }
+    onStatusChange({ dirty, pending: pending || working });
+  }, [dirty, onStatusChange, pending, working]);
 
-    if (createMenuOpen) {
-      document.addEventListener("mousedown", handleOutsideClick);
-    }
-
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-    };
-  }, [createMenuOpen]);
-
-  function resetComposer() {
-    setTitleValue("");
-    setContentValue("");
-    setStartsAtValue("");
-    setLocationTextValue("");
-    setMaxParticipantsValue("");
-    setPollQuestionValue("");
-    setPollEndsAtValue("");
-    setPollOptions(["", ""]);
-    setInviteVisibilityValue("public");
-    setTouchedFields({});
-    setHasSubmitted(false);
-    setChangedSinceSubmit({});
-    setPreviewUrl(null);
-    setSelectedFileName(null);
-    setLocalImageError(null);
-
-    if (!forcedCommunity) {
-      setSelectedCommunityId("");
-    }
-
-    formRef.current?.reset();
-  }
-
-  const [state, formAction] = useActionState(async (previous: FormState, data: FormData) => {
-    const result = await action(previous, data);
-    if (result.success) resetComposer();
-    return result;
-  }, initialState);
-
-  function markFieldTouched(field: string) {
-    setTouchedFields((current) => (current[field] ? current : { ...current, [field]: true }));
-  }
-
-  function markFieldChanged(field: string) {
-    if (hasSubmitted) {
-      setChangedSinceSubmit((current) => (current[field] ? current : { ...current, [field]: true }));
-    }
-  }
-
-  async function handleSelectedFile(file: File | null) {
-    markFieldTouched("image");
-    markFieldChanged("image");
-    setIsPreparingImage(true);
-
-    if (!file) {
-      setPreviewUrl(null);
-      setSelectedFileName(null);
-      setLocalImageError(null);
-      setIsPreparingImage(false);
-      return;
-    }
-
-    const error = getImageUploadError(file);
-
-    if (error) {
-      setLocalImageError(error);
-      setIsPreparingImage(false);
-      return;
-    }
-
-    setPreviewUrl(URL.createObjectURL(file));
-    setSelectedFileName(file.name);
-    setLocalImageError(null);
-    setIsPreparingImage(false);
-  }
-
-  function switchPostType(nextType: typeof postType) {
-    setPostType(nextType);
-    setCreateMenuOpen(false);
-    setTitleValue("");
-    setContentValue("");
-    setStartsAtValue("");
-    setLocationTextValue("");
-    setMaxParticipantsValue("");
-    setPollQuestionValue("");
-    setPollEndsAtValue("");
-    setPollOptions(["", ""]);
-    setTouchedFields({});
-    setHasSubmitted(false);
-    setChangedSinceSubmit({});
-    setLocalImageError(null);
-  }
-
-  function updatePollOption(index: number, value: string) {
-    markFieldChanged("pollOptions");
-    setPollOptions((current) => current.map((option, optionIndex) => (optionIndex === index ? value : option)));
-  }
-
-  function addPollOption() {
-    setPollOptions((current) => (current.length >= 6 ? current : [...current, ""]));
-  }
-
-  function removePollOption(index: number) {
-    setPollOptions((current) => (current.length <= 2 ? current : current.filter((_, optionIndex) => optionIndex !== index)));
-  }
-
-  const clientErrors: Record<string, string | undefined> = {
-    title:
-      postType === "invite_post" || postType === "activity_post" || postType === "alert_post"
-        ? !trimmedTitle
-          ? "Title is required."
-          : undefined
-        : undefined,
-    content:
-      postType === "standard_post"
-        ? !trimmedContent && !hasImage
-          ? "Add some text or an image before posting."
-          : undefined
-        : postType === "alert_post"
-          ? !trimmedContent && !hasImage
-            ? "Add the alert details before publishing."
-            : undefined
-          : undefined,
-    startsAt:
-      postType === "invite_post" || postType === "activity_post"
-        ? !startsAtValue
-          ? "Date and time is required."
-          : undefined
-        : undefined,
-    pollQuestion: postType === "poll_post" && !trimmedPollQuestion ? "Question is required." : undefined,
-    pollOptions: postType === "poll_post" && filledPollOptionsCount < 2 ? "Add at least two poll options." : undefined,
-    communityId: !forcedCommunity && selectedCommunityId && !selectedCommunity ? "Choose a valid community." : undefined,
-    maxParticipants:
-      postType === "invite_post" && maxParticipantsValue
-        ? Number(maxParticipantsValue) < 1 || Number(maxParticipantsValue) > 500 || Number.isNaN(Number(maxParticipantsValue))
-          ? "Max participants must be between 1 and 500."
-          : undefined
-        : undefined,
-    image: localImageError ?? undefined,
-  };
-
-  function getFieldError(field: string) {
-    const serverError = state.errors?.[field]?.[0];
-    const shouldShow = Boolean((touchedFields[field] || hasSubmitted) && (clientErrors[field] || serverError));
-
-    if (!shouldShow) {
-      return null;
-    }
-
-    if (changedSinceSubmit[field]) {
-      return clientErrors[field] ?? null;
-    }
-
-    return clientErrors[field] ?? serverError ?? null;
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    setHasSubmitted(true);
-    setChangedSinceSubmit({});
-
-    const focusOrder = ["title", "content", "pollQuestion", "pollOptions", "startsAt", "communityId", "maxParticipants", "image"];
-    const firstInvalid = focusOrder.find((field) => clientErrors[field]);
-
-    if (firstInvalid) {
-      event.preventDefault();
-      if (firstInvalid === "image") {
-        fileInputRef.current?.focus();
-      } else {
-        formRef.current?.querySelector<HTMLElement>(`[name="${firstInvalid}"]`)?.focus();
-      }
-    }
-  }
-
-  const helperMessage = forcedCommunity
-    ? `Publishing into ${forcedCommunity.name}`
-    : selectedCommunity
-      ? `Publishing into ${selectedCommunity.name}`
-      : "Publish to your main feed or choose a community";
+  const feedback = attempted === draftVersion ? state : undefined;
+  const error = (name: string) => feedback?.errors?.[name]?.[0];
+  const photoField = <PhotoField photo={photo} onPhoto={setPhoto} onWorking={setWorking} serverError={error("image")} />;
 
   return (
-    <form
-      action={formAction}
-      className="surface-card overflow-hidden rounded-3xl border border-white/10 p-6 shadow-[0_24px_70px_rgba(2,6,23,0.3)] sm:p-8"
-      onSubmit={handleSubmit}
-      ref={formRef}
-    >
-      <input name="postType" type="hidden" value={postType} />
-      <input name="inviteVisibility" type="hidden" value={inviteVisibilityValue} />
-      <input name="communityId" type="hidden" value={forcedCommunity?.id ?? selectedCommunityId} />
-
-      <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[linear-gradient(135deg,rgba(99,102,241,0.36),rgba(59,130,246,0.18))] text-sm font-semibold text-white shadow-[0_10px_24px_rgba(15,23,42,0.35)]">
-          {currentUser.profile?.avatar_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img alt={currentUser.profile.full_name} className="h-full w-full object-cover" src={currentUser.profile.avatar_url} />
-          ) : (
-            getInitials(currentUser.profile?.full_name ?? currentUser.username)
-          )}
-        </div>
-
-        <div className="min-w-0 flex-1 space-y-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-indigo-300">
-                {forcedCommunity ? "Community Composer" : "Create"}
-              </p>
-              <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white">
-                {forcedCommunity ? `Post in ${forcedCommunity.name}` : "Share something on SyncUp"}
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{helperMessage}</p>
-            </div>
-
-            <div className="relative" ref={createMenuRef}>
-              <button
-                className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition-all duration-200 hover:border-white/20 hover:bg-white/[0.06]"
-                onClick={() => setCreateMenuOpen((current) => !current)}
-                type="button"
-              >
-                <SelectedTypeIcon className="h-4 w-4" />
-                {selectedType.label}
-                <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${createMenuOpen ? "rotate-180" : ""}`} />
-              </button>
-
-              <div
-                className={`absolute right-0 top-[calc(100%+0.75rem)] z-20 w-[320px] overflow-hidden rounded-2xl border border-white/10 bg-[linear-gradient(180deg,rgba(14,20,36,0.98),rgba(9,14,26,0.98))] p-2 shadow-[0_22px_50px_rgba(2,6,23,0.48)] transition-all duration-200 ${
-                  createMenuOpen ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-2 opacity-0"
-                }`}
-              >
-                <div className="space-y-1">
-                  {postTypeOptions.map((option) => {
-                    const Icon = option.icon;
-                    const active = option.value === postType;
-
-                    return (
-                      <button
-                        className={`flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition-all duration-200 ${
-                          active ? "bg-indigo-400/12 text-slate-50" : "text-slate-200 hover:bg-white/[0.05] hover:text-slate-50"
-                        }`}
-                        key={option.value}
-                        onClick={() => switchPostType(option.value)}
-                        type="button"
-                      >
-                        <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${active ? "border-indigo-300/20 bg-indigo-400/14 text-indigo-100" : "border-white/8 bg-white/[0.03] text-slate-300"}`}>
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold">{option.label}</p>
-                          <p className="mt-1 text-xs text-muted-foreground">{option.description}</p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                  <Link className="flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left text-slate-200 transition-all duration-200 hover:bg-white/[0.05] hover:text-slate-50" href="/communities/new">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/8 bg-white/[0.03] text-slate-300">
-                      <Users className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold">Create Community</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Open the dedicated community setup flow</p>
-                    </div>
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-white/6 bg-[linear-gradient(180deg,rgba(9,14,26,0.92),rgba(13,20,37,0.96))] px-4 py-4 transition-all duration-200 sm:px-6">
-            <div className="mb-4 flex items-center gap-3 border-b border-white/6 pb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-indigo-300/16 bg-indigo-400/10 text-indigo-200">
-                <SelectedTypeIcon className="h-4.5 w-4.5" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-slate-100">{selectedType.label}</p>
-                <p className="text-xs text-muted-foreground">{selectedType.description}</p>
-              </div>
-            </div>
-
-            <div className="space-y-6">
-              {forcedCommunity ? (
-                <div className="rounded-2xl border border-emerald-300/18 bg-emerald-400/10 p-4 text-sm text-emerald-100">
-                  Posting directly into <span className="font-semibold">{forcedCommunity.name}</span>.
-                </div>
-              ) : (
-                <FieldShell error={getFieldError("communityId")} icon={Users} label="Destination">
-                  <select
-                    className={`${baseInputClass(Boolean(getFieldError("communityId")))} rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm`}
-                    name="communityDestination"
-                    onChange={(event) => {
-                      markFieldChanged("communityId");
-                      setSelectedCommunityId(event.target.value);
-                    }}
-                    value={selectedCommunityId}
-                  >
-                    <option value="">Main feed</option>
-                    {joinedCommunities.map((community) => (
-                      <option key={community.id} value={community.id}>
-                        {community.name}
-                      </option>
-                    ))}
-                  </select>
-                </FieldShell>
-              )}
-
-              {(postType === "invite_post" || postType === "activity_post" || postType === "alert_post") ? (
-                <FieldShell error={getFieldError("title")} icon={postType === "alert_post" ? AlertTriangle : Sparkles} label="Title">
-                  <input
-                    className={`${baseInputClass(Boolean(getFieldError("title")))} rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm`}
-                    name="title"
-                    onBlur={() => markFieldTouched("title")}
-                    onChange={(event) => {
-                      markFieldChanged("title");
-                      setTitleValue(event.target.value);
-                    }}
-                    placeholder={
-                      postType === "alert_post"
-                        ? "Important update for the group"
-                        : postType === "invite_post"
-                          ? "Movie night, coffee run, board game table..."
-                          : "Sunset walk, skill-share, weekend ride..."
-                    }
-                    value={titleValue}
-                  />
-                </FieldShell>
-              ) : null}
-
-              {(postType === "invite_post" || postType === "activity_post") ? (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <FieldShell error={getFieldError("startsAt")} icon={CalendarClock} label="Date & Time">
-                    <input
-                      className={`${baseInputClass(Boolean(getFieldError("startsAt")))} rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm`}
-                      name="startsAt"
-                      onBlur={() => markFieldTouched("startsAt")}
-                      onChange={(event) => {
-                        markFieldChanged("startsAt");
-                        setStartsAtValue(event.target.value);
-                      }}
-                      type="datetime-local"
-                      value={startsAtValue}
-                    />
-                  </FieldShell>
-
-                  <FieldShell error={undefined} icon={MapPin} label="Location">
-                    <input
-                      className={`${baseInputClass(false)} rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm`}
-                      name="locationText"
-                      onChange={(event) => setLocationTextValue(event.target.value)}
-                      placeholder="Optional location"
-                      value={locationTextValue}
-                    />
-                  </FieldShell>
-                </div>
-              ) : null}
-
-              {postType === "invite_post" ? (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <FieldShell error={getFieldError("maxParticipants")} icon={Users} label="Max Participants">
-                    <input
-                      className={`${baseInputClass(Boolean(getFieldError("maxParticipants")))} rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm`}
-                      inputMode="numeric"
-                      name="maxParticipants"
-                      onBlur={() => markFieldTouched("maxParticipants")}
-                      onChange={(event) => {
-                        markFieldChanged("maxParticipants");
-                        setMaxParticipantsValue(event.target.value);
-                      }}
-                      placeholder="Optional limit"
-                      type="number"
-                      value={maxParticipantsValue}
-                    />
-                  </FieldShell>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      <Globe2 className="h-3.5 w-3.5" />
-                      Visibility
-                    </div>
-                    <div className="inline-flex flex-wrap rounded-2xl border border-white/8 bg-white/[0.04] p-1">
-                      {[
-                        { value: "public", label: "Public", icon: Globe2 },
-                        { value: "followers_friends", label: "Followers & Friends", icon: Users },
-                      ].map((option) => {
-                        const Icon = option.icon;
-                        const active = inviteVisibilityValue === option.value;
-
-                        return (
-                          <button
-                            className={`inline-flex items-center gap-2 rounded-[1rem] px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                              active ? "bg-[linear-gradient(135deg,rgba(99,102,241,0.24),rgba(59,130,246,0.18))] text-white" : "text-slate-300 hover:bg-white/[0.05] hover:text-slate-100"
-                            }`}
-                            key={option.value}
-                            onClick={() => setInviteVisibilityValue(option.value as "public" | "followers_friends")}
-                            type="button"
-                          >
-                            <Icon className="h-4 w-4" />
-                            {option.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-
-              {postType === "poll_post" ? (
-                <div className="space-y-4">
-                  <FieldShell error={getFieldError("pollQuestion")} icon={Vote} label="Question">
-                    <input
-                      className={`${baseInputClass(Boolean(getFieldError("pollQuestion")))} rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm`}
-                      name="pollQuestion"
-                      onBlur={() => markFieldTouched("pollQuestion")}
-                      onChange={(event) => {
-                        markFieldChanged("pollQuestion");
-                        setPollQuestionValue(event.target.value);
-                      }}
-                      placeholder="What should the group do next?"
-                      value={pollQuestionValue}
-                    />
-                  </FieldShell>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Options</p>
-                        <p className="mt-1 text-xs text-muted-foreground">Add between 2 and 6 options.</p>
-                      </div>
-                      <button
-                        className="inline-flex items-center gap-2 rounded-xl border border-indigo-300/20 bg-indigo-400/10 px-4 py-2.5 text-sm font-semibold text-indigo-100 transition-all duration-200 hover:border-indigo-300/28 hover:bg-indigo-400/14"
-                        disabled={pollOptions.length >= 6}
-                        onClick={addPollOption}
-                        type="button"
-                      >
-                        <Plus className="h-4 w-4" />
-                        Add option
-                      </button>
-                    </div>
-
-                    <div className="space-y-3">
-                      {pollOptions.map((option, index) => (
-                        <div className="flex flex-col gap-3 sm:flex-row" key={`poll-option-${index}`}>
-                          <div className={`flex-1 rounded-2xl border px-4 py-3 transition-all duration-200 ${surfaceClass(Boolean(getFieldError("pollOptions")))}`}>
-                            <input
-                              className="w-full bg-transparent text-[15px] text-slate-100 outline-none placeholder:text-slate-500"
-                              name="pollOptions"
-                              onBlur={() => markFieldTouched("pollOptions")}
-                              onChange={(event) => updatePollOption(index, event.target.value)}
-                              placeholder={`Option ${index + 1}`}
-                              value={option}
-                            />
-                          </div>
-                          <button
-                            className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-medium text-slate-200 transition-all duration-200 hover:border-rose-300/24 hover:bg-rose-400/10 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
-                            disabled={pollOptions.length <= 2}
-                            onClick={() => removePollOption(index)}
-                            type="button"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            Remove
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    <FieldError error={getFieldError("pollOptions")} />
-                  </div>
-
-                  <FieldShell error={undefined} icon={CalendarClock} label="Poll Expiration">
-                    <input
-                      className={`${baseInputClass(false)} rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm`}
-                      name="pollEndsAt"
-                      onChange={(event) => setPollEndsAtValue(event.target.value)}
-                      type="datetime-local"
-                      value={pollEndsAtValue}
-                    />
-                  </FieldShell>
-                </div>
-              ) : null}
-
-              <FieldShell error={getFieldError("content")} icon={postType === "alert_post" ? AlertTriangle : SquarePen} label={postType === "alert_post" ? "Details" : "Message"}>
-                <textarea
-                  className={`${baseInputClass(Boolean(getFieldError("content")))} min-h-[140px] resize-none rounded-xl border border-white/8 bg-white/[0.03] px-4 py-4 text-sm leading-7`}
-                  name="content"
-                  onBlur={() => markFieldTouched("content")}
-                  onChange={(event) => {
-                    markFieldChanged("content");
-                    setContentValue(event.target.value);
-                  }}
-                  placeholder={
-                    postType === "invite_post"
-                      ? "Tell people what the plan is, why it sounds fun, and who should join."
-                      : postType === "activity_post"
-                        ? "Share the vibe, what to expect, and any useful details."
-                        : postType === "alert_post"
-                          ? "What do members need to know right now?"
-                          : postType === "poll_post"
-                            ? "Optional context for your poll"
-                            : selectedCommunity
-                              ? `Share something with ${selectedCommunity.name}...`
-                              : "What's on your mind?"
-                  }
-                  value={contentValue}
-                />
-              </FieldShell>
-
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  Image
-                </div>
-                <UploadDropzone
-                  error={getFieldError("image")}
-                  fileName={selectedFileName}
-                  inputRef={fileInputRef}
-                  isPreparing={isPreparingImage}
-                  onRemove={() => {
-                    markFieldTouched("image");
-                    markFieldChanged("image");
-                    setPreviewUrl(null);
-                    setSelectedFileName(null);
-                    setLocalImageError(null);
-                  }}
-                  onSelectFile={handleSelectedFile}
-                  previewUrl={previewUrl}
-                />
-              </div>
-            </div>
-          </div>
-
-          {state.message && !state.success ? <p className="text-sm text-rose-300">{state.message}</p> : null}
-
-          <div className="flex flex-col gap-4 border-t border-white/8 pt-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-slate-200">Ready when you are.</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {selectedCommunity ? `This will appear in ${selectedCommunity.name}.` : "Publish to your feed or scope it to a community."}
-              </p>
-            </div>
-            <SubmitButton disabled={isPreparingImage} postType={postType} />
-          </div>
-        </div>
+    <form className={styles.contentForm} action={submit} onSubmit={(event) => {
+      if (pending || working || submitted.current) event.preventDefault();
+      else {
+        submitted.current = true;
+        setAttempted(draftVersion);
+      }
+    }}>
+      <div className={styles.authorBar}>
+        <span><HomeAvatar name={author.name} url={author.avatarUrl} /><strong>{author.name}</strong></span>
+        {community?.visibility === "PRIVATE" ? <span className={styles.contextBadge}>Community members</span> : (
+          <select aria-label="Audience" value={audience} onChange={(event) => {
+            const next = event.target.value as typeof audience;
+            setAudience(next);
+            if (next === "public" && plans.find((plan) => plan.id === activityId)?.invite_visibility === "FOLLOWERS_FRIENDS") setActivityId("");
+          }}>
+            <option value="public">Public</option><option value="followers_friends">Connections</option>
+          </select>
+        )}
       </div>
+      {community && <p className={styles.context}>Posting in <strong>{community.name}</strong></p>}
+      {restricted && !privatePhotos && photo && <p role="status" className={planStyles.fieldError}>Private photo storage is unavailable for this audience.</p>}
+      {type === "post" && photoField}
+      {type === "alert" && <Field label="Alert title" error={error("title")}><input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={180} placeholder="What’s the heads-up?" /></Field>}
+      {type === "poll" && (
+        <>
+          <Field label="Question" error={error("pollQuestion")}><input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={280} placeholder="Ask a question" /></Field>
+          <fieldset className={styles.options}>
+            <legend>Voting options</legend>
+            {options.map((option, index) => <div className={styles.option} key={option.id}>
+              <input aria-label={`Option ${index + 1}`} placeholder={`Option ${index + 1}`} maxLength={160} value={option.text}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setChangedOptions(true);
+                  setOptions((previous) => previous.map((item) => item.id === option.id ? { ...item, text: value } : item));
+                }} />
+              {options.length > 2 && <button className={planStyles.iconButton} type="button" aria-label={`Remove option ${index + 1}`}
+                onClick={() => { setChangedOptions(true); setOptions((previous) => previous.filter((item) => item.id !== option.id)); }}><Trash2 aria-hidden="true" /></button>}
+            </div>)}
+            {error("pollOptions") && <small role="alert" className={planStyles.fieldError}>{error("pollOptions")}</small>}
+            {options.length < 6 && <button type="button" className={planStyles.textButton} onClick={() => {
+              const id = nextOption.current++;
+              setChangedOptions(true);
+              setOptions((previous) => [...previous, { id, text: "" }]);
+            }}><Plus aria-hidden="true" />Add option</button>}
+          </fieldset>
+        </>
+      )}
+      <Field label={type === "alert" ? "Message" : type === "poll" ? "Description (optional)" : "Description"} error={error("content")}>
+        <textarea value={content} onChange={(event) => setContent(event.target.value)} rows={3} maxLength={type === "poll" ? 280 : 2000}
+          placeholder={type === "alert" ? "Share the details…" : "Give it a description..."} />
+      </Field>
+      <div className={styles.optionalRows}>
+        {type !== "poll" && <OptionalRow icon={<MapPin aria-hidden="true" />} label="Location" value={location} error={error("locationText")}>
+          <input aria-label="Location" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Enter a place or venue" maxLength={255} />
+        </OptionalRow>}
+        <OptionalRow icon={<CalendarDays aria-hidden="true" />} label={type === "post" ? "Date" : type === "alert" ? "Date & time" : "Voting deadline"}
+          value={time.replace("T", " · ")} error={error(type === "poll" ? "pollDeadline" : "contentTime")}>
+          <input type={type === "post" ? "date" : "datetime-local"} aria-label={type === "poll" ? "Voting deadline" : "Date"}
+            value={time} onChange={(event) => setTime(event.target.value)} />
+          {type !== "post" && <p className={planStyles.muted}>Belgrade time</p>}
+        </OptionalRow>
+        {type === "post" && usablePlans.length > 0 && <OptionalRow icon={<Link2 aria-hidden="true" />} label="Link a plan"
+          value={usablePlans.find(({ id }) => id === activityId)?.title} error={error("activityId")}>
+          <select aria-label="Link a plan" value={activityId} onChange={(event) => setActivityId(event.target.value)}>
+            <option value="">Choose a plan</option>
+            {usablePlans.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+          </select>
+        </OptionalRow>}
+      </div>
+      {type !== "post" && <details className={styles.extraPhoto} open={photo || error("image") ? true : undefined}>
+        <summary>Photo (optional)</summary>{photoField}
+      </details>}
+      {feedback?.message && <p role="alert" className={planStyles.errorBox}>{feedback.message}</p>}
+      <button className={`${planStyles.primary} ${styles.publish}`} type="submit" disabled={pending || working}>{pending ? "Publishing…" : `Publish ${type}`}</button>
     </form>
   );
 }

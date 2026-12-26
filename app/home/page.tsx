@@ -4,12 +4,11 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronRight, MapPin } from "lucide-react";
 import {
-  cancelActivityPostAction, createCommentAction, createPostAction, deleteOwnPostAction,
+  cancelActivityPostAction, createCommentAction, deleteOwnPostAction,
   joinActivityPostAction, logoutAction, toggleLikeAction, toggleSaveAction,
   updateActivityPostAction, voteOnPollAction,
 } from "@/actions/feed";
 import { ApplicationNavigation } from "@/components/application-navigation/application-navigation";
-import { CreatePostCard } from "@/components/create-post-card";
 import { HomeAvatar, HomeThumbnail } from "@/components/home/home-media";
 import { HomePlaceholder } from "@/components/home/home-placeholder";
 import { PostCard } from "@/components/post-card";
@@ -17,7 +16,6 @@ import brand from "@/components/landing/landing.module.css";
 import styles from "@/components/home/home.module.css";
 import { formatHomeActivityTime, homeMatchTone, parseHomeFeedTab, type HomeFeedTab } from "@/lib/home-feed";
 import { mapPostRecordToPost } from "@/lib/post-mappers";
-import { toPostComposerUser } from "@/lib/user-projections";
 import { formatDistanceToNow } from "@/lib/utils";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import {
@@ -27,7 +25,7 @@ import {
 export const metadata: Metadata = { title: "Home | IRL Now" };
 
 const activityDiscover = "/explore?tab=events";
-const profileActivities = "/profile?tab=activity";
+const myPlansHref = "/my-plans";
 type HomeContext = ReturnType<typeof getHomeContext>;
 
 async function loadSection<T>(read: () => Promise<T>): Promise<T | null> {
@@ -85,7 +83,7 @@ async function Plans({ data, viewerId, now }: { data: Promise<HomeActivity[] | n
     <section className={styles.panel} aria-label="Your plans">
       <div className={styles.heading}>
         <h2><span className={styles.desktopLabel}>Your plans</span><span className={styles.compactLabel}>Your next plan</span></h2>
-        <Link href={profileActivities} aria-label="View your activities" title="View your activities"><ChevronRight aria-hidden="true" /></Link>
+        <Link href={myPlansHref}>My plans <ChevronRight aria-hidden="true" /></Link>
       </div>
       {plans === null ? <p className={styles.empty}>Your plans could not load. Refresh to try again.</p>
         : activity ? (
@@ -187,8 +185,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   return (
     <div className={brand.surface}>
       <div className={styles.layout}>
-        <ApplicationNavigation viewerId={viewer.id} logoutAction={logoutAction}
-          composer={<CreatePostCard action={createPostAction} currentUser={toPostComposerUser(viewer)} />} />
+        <ApplicationNavigation viewerId={viewer.id} logoutAction={logoutAction} />
         <main id="home-feed" className={styles.main}>
           <h1 className="sr-only">Home</h1>
           <nav className={styles.tabs} aria-label="Home feed">

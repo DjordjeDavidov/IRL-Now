@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Compass, House, LogOut, Mail, Settings, SquarePlus, UserRound, Users, X } from "lucide-react";
-import { useId, useRef, type ReactNode } from "react";
+import { Bell, CalendarDays, Compass, House, LogOut, Mail, Settings, SquarePlus, UserRound, Users, X } from "lucide-react";
+import { useId, useRef } from "react";
 import { ThemeSelect } from "@/components/theme-preference";
 import brand from "@/components/landing/landing.module.css";
 import { useUnreadNavCounts } from "./use-unread-nav-counts";
@@ -11,17 +11,14 @@ import styles from "./application-navigation.module.css";
 
 type Props = {
   viewerId: string;
-  composer: ReactNode;
   logoutAction: () => Promise<void>;
 };
 
-export function ApplicationNavigation({ viewerId, composer, logoutAction }: Props) {
+export function ApplicationNavigation({ viewerId, logoutAction }: Props) {
   const path = usePathname();
   const counts = useUnreadNavCounts(viewerId);
   const profile = useRef<HTMLDialogElement>(null);
-  const create = useRef<HTMLDialogElement>(null);
   const profileId = useId();
-  const createId = useId();
   const notificationHintId = useId();
   const unreadNotifications = counts?.activityUnreadCount ?? 0;
 
@@ -51,7 +48,7 @@ export function ApplicationNavigation({ viewerId, composer, logoutAction }: Prop
         {([{ href: "/home", label: "Home", Icon: House }, { href: "/explore", label: "Discover", Icon: Compass }, { href: "/communities", label: "Communities", Icon: Users }]).map(({ href, label, Icon }) => (
           <Link className={styles.control} href={href} key={href} aria-current={current(href)} aria-label={label} title={label}><Icon aria-hidden="true" /></Link>
         ))}
-        <button className={styles.control} type="button" aria-label="Create" title="Create" aria-haspopup="dialog" onClick={() => create.current?.showModal()}><SquarePlus aria-hidden="true" /></button>
+        <Link className={styles.control} href={path.startsWith("/profile") ? "/create?from=profile" : path === "/my-plans" ? "/create?from=my-plans" : "/create"} aria-label="Create" title="Create" aria-current={current("/create")}><SquarePlus aria-hidden="true" /></Link>
         {inbox(styles.railInbox)}
         <button className={styles.control} type="button" aria-current={current("/profile")} aria-label="Profile and account menu" aria-describedby={unreadNotifications > 0 ? notificationHintId : undefined} title="Profile" aria-haspopup="dialog" onClick={() => profile.current?.showModal()}>
           <UserRound aria-hidden="true" />
@@ -69,17 +66,11 @@ export function ApplicationNavigation({ viewerId, composer, logoutAction }: Prop
             <Bell aria-hidden="true" /> Notifications
             {unreadNotifications > 0 && <span className={styles.drawerCount}>{unreadNotifications} unread</span>}
           </Link>
+          <Link href={path.startsWith("/profile") ? "/my-plans?from=profile" : "/my-plans"} onClick={() => profile.current?.close()}><CalendarDays aria-hidden="true" /> My plans</Link>
           <Link href="/settings" onClick={() => profile.current?.close()}><Settings aria-hidden="true" /> Settings</Link>
           <ThemeSelect />
-          <form action={logoutAction}><button type="submit"><LogOut aria-hidden="true" /> Log out</button></form>
+          <form action={logoutAction} data-draft-exit><button type="submit"><LogOut aria-hidden="true" /> Log out</button></form>
         </div>
-      </dialog>
-      <dialog className={`${styles.dialog} ${styles.composer}`} ref={create} aria-labelledby={createId}>
-        <div className={styles.dialogHeading}>
-          <h2 id={createId}>Create</h2>
-          <form method="dialog"><button className={styles.control} aria-label="Close composer"><X aria-hidden="true" /></button></form>
-        </div>
-        {composer}
       </dialog>
     </>
   );

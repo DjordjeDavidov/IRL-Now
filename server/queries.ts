@@ -140,6 +140,13 @@ export async function getOnboardingData() {
   };
 }
 
+export function getVisiblePost(userId: string, id: string) {
+  return prisma.posts.findFirst({
+    where: visiblePostWhere(userId, { id }),
+    include: feedPostInclude(userId),
+  });
+}
+
 export function getHomePosts(userId: string, tab: HomeFeedTab) {
   return prisma.posts.findMany({
     where: visiblePostWhere(userId, followingFeedFilter(userId, tab)),

@@ -1,245 +1,104 @@
-import { toNavbarUser } from "@/lib/user-projections";
-import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Users } from "lucide-react";
-import { joinActivityPostAction, leaveActivityPostAction, logoutAction } from "@/actions/feed";
+import { Check, Globe2, MapPin, MessageCircle, Settings, Users } from "lucide-react";
+import { joinActivityPostAction, leaveActivityPostAction, toggleSaveAction } from "@/actions/feed";
 import { MessageCreatorButton } from "@/components/activity/message-creator-button";
-import { MobileNav } from "@/components/mobile-nav";
-import { Navbar } from "@/components/navbar";
-import { PostActionForm } from "@/components/post-action-form";
-import { prisma } from "@/lib/prisma";
-import { getInitials, formatDistanceToNow } from "@/lib/utils";
-import { visibleActivityWhere, visibleProfileWhere } from "@/server/content-access";
+import { PlanActionForm, PlanSave, PlanShare } from "@/components/plans/plan-controls";
+import { PlanCover, PlanFacts } from "@/components/plans/plan-media";
+import { PlanHost, PlanPeople } from "@/components/plans/plan-people";
+import { PlanHeading, PlanShell } from "@/components/plans/plan-shell";
+import styles from "@/components/plans/plans.module.css";
+import { planCapacityLabel, planSpotsLeft, planState, planVisibilityLabel } from "@/lib/plans";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { getPlan } from "@/server/plan-queries";
 
-type PageProps = {
+export const metadata = { title: "Plan details | IRL Now" };
+
+export default async function ActivityDetailPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-};
+  searchParams: Promise<{ status?: string }>;
+}) {
+  const [viewer, { id }, { status }] = await Promise.all([getCurrentUserOrRedirect(), params, searchParams]);
+  const activity = await getPlan(viewer.id, id);
+  if (!activity) notFound();
 
-export default async function ActivityDetailPage({ params }: PageProps) {
-  const { id } = await params;
-
-  if (!id) {
-    notFound();
-  }
-
-  const currentUser = await getCurrentUserOrRedirect();
-
-  const activity = await prisma.activities.findFirst({
-    where: { id, ...visibleActivityWhere(currentUser.id) },
-    include: {
-      communities: true,
-      _count: { select: { activity_participants: true } },
-      activity_participants: {
-        where: { users: { is: visibleProfileWhere(currentUser.id) } },
-        include: {
-          users: {
-            select: {
-              ...publicUserSelect,
-              profiles: { select: publicProfileSelect },
-            },
-          },
-        },
-      },
-      users: { select: { id: true, username: true } },
-    },
-  });
-
-  if (!activity) {
-    notFound();
-  }
-
-  const isParticipant = activity.activity_participants.some((participant) => participant.user_id === currentUser.id);
-  const isCreator = activity.creator_id === currentUser.id;
-  const visibleCreator = await prisma.users.findUnique({
-    where: { id: activity.creator_id, AND: [visibleProfileWhere(currentUser.id)] },
-    select: { profiles: { select: { full_name: true } } },
-  });
-  const creatorName = visibleCreator?.profiles?.full_name ?? activity.users.username;
-  const locationLabel =
-    activity.location_text || [activity.city, activity.country].filter(Boolean).join(", ") || "Location to be announced";
-  const goingCount = activity._count.activity_participants;
-  const now = new Date();
-  const canJoin =
-    !isCreator &&
-    !isParticipant &&
-    activity.status === "OPEN" &&
-    activity.start_time > now &&
-    (activity.max_participants === null || goingCount < activity.max_participants);
+  const host = activity.creator_id === viewer.id;
+  const joined = activity.activity_participants.length > 0;
+  const count = activity._count.activity_participants;
+  const capacity = activity.max_participants;
+  const state = planState(activity.status, activity.start_time, count, capacity, new Date());
+  const closed = state === "cancelled" || state === "ended";
+  const spots = planSpotsLeft(capacity, count);
+  const post = activity.posts[0];
+  const destination = `/activity/${id}`;
 
   return (
-    <div className="app-shell">
-      <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar logoutAction={logoutAction} user={toNavbarUser(currentUser)} />
-
-        <div className="space-y-6 py-8">
-          <Link
-            className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-200 transition-all duration-200 hover:text-indigo-100"
-            href="/activity"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to activities
-          </Link>
-
-          <section className="surface-card rounded-3xl border border-white/10 p-6 sm:p-8">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-              <div className="max-w-3xl">
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-300">Activity details</p>
-                <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">{activity.title}</h1>
-                <p className="mt-4 text-sm leading-6 text-muted-foreground">
-                  {activity.description || "No description provided for this activity."}
-                </p>
-                <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">When</p>
-                    <p className="mt-2 text-sm text-white">{formatDistanceToNow(activity.start_time)} from now</p>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Where</p>
-                    <p className="mt-2 text-sm text-white">{locationLabel}</p>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Created by</p>
-                    <Link className="mt-2 block text-sm font-semibold text-white hover:text-indigo-200" href={`/profile/${activity.users.username}`}>
-                      {creatorName}
-                    </Link>
-                    <p className="mt-1 text-xs text-slate-400">@{activity.users.username}</p>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Capacity</p>
-                    <p className="mt-2 text-sm text-white">
-                      {activity.max_participants ? `${goingCount}/${activity.max_participants} going` : `${goingCount} going`}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-3 rounded-3xl border border-white/10 bg-slate-950/60 p-6 lg:w-[22rem]">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Going</p>
-                    <p className="mt-2 text-2xl font-semibold text-white">{goingCount}</p>
-                  </div>
-                  <div className="rounded-3xl bg-slate-900/60 px-4 py-3 text-xs font-semibold uppercase tracking-[0.22em] text-slate-300">
-                    {activity.status}
-                  </div>
-                </div>
-
-                {activity.communities ? (
-                  <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Community</p>
-                    <Link
-                      className="mt-2 block text-sm font-semibold text-white hover:text-indigo-200"
-                      href={`/communities/${activity.communities.slug}`}
-                    >
-                      {activity.communities.name}
-                    </Link>
-                  </div>
-                ) : null}
-
-                <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4">
-                  <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Your status</p>
-                  <p className="mt-2 text-sm text-white">
-                    {isCreator ? "You created this activity" : isParticipant ? "You're going" : "Not joined yet"}
-                  </p>
-                </div>
-
-                {isCreator ? null : isParticipant ? (
-                  <PostActionForm
-                    action={leaveActivityPostAction}
-                    className="inline-flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] px-5 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:border-white/18 hover:bg-white/[0.07]"
-                    hiddenFields={{ activityId: activity.id }}
-                    idleLabel="Leave activity"
-                    pendingLabel="Leaving..."
-                  />
-                ) : (
-                  <PostActionForm
-                    action={joinActivityPostAction}
-                    className="inline-flex w-full items-center justify-center rounded-2xl bg-[linear-gradient(135deg,#6366f1,#8b5cf6)] px-5 py-3 text-sm font-semibold text-white shadow-[0_14px_34px_rgba(99,102,241,0.28)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={!canJoin}
-                    hiddenFields={{ activityId: activity.id }}
-                    idleLabel={activity.status === "FULL" ? "Activity full" : "Join activity"}
-                    pendingLabel="Joining..."
-                  />
-                )}
-
-                {!isCreator ? <MessageCreatorButton creatorId={activity.users.id} /> : null}
-              </div>
+    <PlanShell viewer={viewer}>
+      <PlanHeading title="Plan details" back={closed ? "/my-plans?tab=past" : host || joined ? "/my-plans" : "/explore?tab=events"} />
+      {status === "published" && host && <p className={styles.successBox} role="status">Plan published.</p>}
+      <PlanCover url={activity.image_url} category={activity.activity_categories?.slug} className={styles.heroCover} />
+      <div className={styles.detailsGrid}>
+        <section className={styles.detailsIntro} aria-labelledby="plan-title">
+          <div className={styles.badgeRow}>
+            {activity.activity_categories && <span className={styles.tag}>{activity.activity_categories.name}</span>}
+            {host && <span className={styles.tag}>Hosting</span>}
+            {state !== "open" && <span className={styles.statusMuted}>{state === "full" ? "Full" : state === "ended" ? "Ended" : "Cancelled"}</span>}
+          </div>
+          <h2 className={styles.planTitle} id="plan-title">{activity.title}</h2>
+          <PlanFacts date={activity.start_time} venue={activity.location_text} city={activity.city} country={activity.country} />
+          <PlanHost host={activity.host} />
+          {activity.description && <p className={styles.description}>{activity.description}</p>}
+        </section>
+        <aside className={styles.detailActions} aria-label="Plan actions">
+          {closed ? (
+            <div className={styles.empty}>
+              <p>{state === "cancelled" ? "This plan was cancelled." : "This plan has ended."}</p>
+              <Link className={styles.secondary} href="/my-plans?tab=past">Back to my plans</Link>
             </div>
-          </section>
-
-          <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <Users className="h-4 w-4 text-slate-300" />
-                <p className="text-sm font-semibold text-white">Participants</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <Link
-                  className="rounded-2xl border border-indigo-300/18 bg-indigo-400/10 p-4 transition-all duration-200 hover:border-indigo-300/28 hover:bg-indigo-400/14"
-                  href={`/profile/${activity.users.username}`}
-                >
-                  <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Creator</p>
-                  <p className="mt-2 text-sm font-semibold text-white">{creatorName}</p>
-                  <p className="mt-1 text-xs text-slate-300">@{activity.users.username}</p>
-                </Link>
-                {activity.activity_participants.map((participant) => (
-                  <Link
-                    key={participant.user_id}
-                    className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition-all duration-200 hover:border-white/15 hover:bg-white/[0.06]"
-                    href={`/profile/${participant.users.username}`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-indigo-500/20 text-sm font-semibold text-white">
-                        {participant.users.profiles?.avatar_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            alt={participant.users.profiles.full_name ?? participant.users.username}
-                            className="h-full w-full object-cover"
-                            src={participant.users.profiles.avatar_url}
-                          />
-                        ) : (
-                          getInitials(participant.users.profiles?.full_name ?? participant.users.username)
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-white">
-                          {participant.users.profiles?.full_name ?? participant.users.username}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">@{participant.users.username}</p>
-                      </div>
-                    </div>
-                  </Link>
-                ))}
-              </div>
+          ) : host ? (
+            <>
+              <Link className={styles.primary} href={`${destination}/manage`}><Settings aria-hidden="true" />Manage plan</Link>
+              <Link className={styles.secondary} href={`${destination}/edit`}>Edit plan</Link>
+            </>
+          ) : joined ? (
+            <>
+              <p className={styles.successBox}><Check aria-hidden="true" /> You’re going</p>
+              <PlanActionForm action={leaveActivityPostAction} id={id} label="Leave plan" className={styles.secondary}
+                confirmation={{ title: "Leave this plan?", description: "Your spot will become available.", back: "Keep my spot" }} />
+            </>
+          ) : state === "full" ? (
+            <button type="button" className={styles.primary} disabled>Plan full</button>
+          ) : (
+            <PlanActionForm id={id} action={joinActivityPostAction} label="Join plan" />
+          )}
+          <div className={styles.splitActions}>
+            {post && !closed && <PlanSave postId={post.id} saved={post.post_saves.length > 0} action={toggleSaveAction} />}
+            <PlanShare path={destination} />
+          </div>
+          {(joined || host) && !closed && activity.communityChat && (
+            <Link className={styles.secondary} href={activity.communityChat}><MessageCircle aria-hidden="true" />Community chat</Link>
+          )}
+          {!host && !closed && activity.host && <MessageCreatorButton creatorId={activity.host.id} className={styles.secondary} />}
+          {activity.location_text && (
+            <div className={styles.locationPreview}><MapPin aria-hidden="true" />
+              <div><strong>{activity.location_text}</strong><p className={styles.muted}>{activity.city || "Meeting point"}</p></div>
             </div>
-
-            <aside className="space-y-4">
-              <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
-                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">Quick links</p>
-                <div className="mt-4 space-y-3">
-                  <Link
-                    className="inline-flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition hover:border-white/18 hover:bg-white/[0.07]"
-                    href={`/profile/${activity.users.username}`}
-                  >
-                    View creator profile
-                  </Link>
-                  {activity.communities ? (
-                    <Link
-                      className="inline-flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition hover:border-white/18 hover:bg-white/[0.07]"
-                      href={`/communities/${activity.communities.slug}`}
-                    >
-                      Open related community
-                    </Link>
-                  ) : null}
-                </div>
-              </div>
-            </aside>
-          </section>
-        </div>
-        <MobileNav />
+          )}
+          <div className={styles.planSettings}>
+            <p><Globe2 aria-hidden="true" />{planVisibilityLabel(activity.invite_visibility, activity.communities)}</p>
+            <p><Users aria-hidden="true" />{capacity === null ? "Unlimited capacity" : `Capacity: ${capacity}, including the host`}</p>
+            {activity.communities && <Link href={`/communities/${activity.communities.slug}`}>{activity.communities.name}</Link>}
+          </div>
+        </aside>
+        <section className={styles.detailsPeople} aria-labelledby="plan-people">
+          <div className={styles.sectionHeading}>
+            <h2 id="plan-people">{closed ? `${count} signed up` : `${planCapacityLabel(capacity, count)} going`}</h2>
+            {!closed && spots !== null && <span className={styles.tag}>{state === "full" ? "Full" : `${spots} ${spots === 1 ? "spot" : "spots"} left`}</span>}
+          </div>
+          <PlanPeople host={activity.host} people={activity.people} historical={closed} />
+          {closed && host && <Link className={styles.secondary} href="/create">Make another plan</Link>}
+        </section>
       </div>
-    </div>
+    </PlanShell>
   );
 }

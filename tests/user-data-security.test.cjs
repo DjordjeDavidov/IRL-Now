@@ -19,6 +19,8 @@ function load(file, mocks = {}) {
     Error,
     TextEncoder,
     URL,
+    URLSearchParams,
+    Response,
     fetch: mocks.fetch,
     process: mocks.process ?? { env: {} },
     require(name) {
@@ -1064,4 +1066,231 @@ test("Home plan previews project the viewer's actual participation and omit priv
     assert.equal(status, "open");
     assertSafe({ ...post, activityPost: plan });
   }
+});
+
+const planRules = load("lib/plans.ts", {
+  zod: require("zod"),
+  "@/lib/image-upload": load("lib/image-upload.ts"),
+});
+
+test("the plan form validates required fields, audiences and Belgrade wall times", () => {
+  const valid = {
+    title: "Synthetic plan", description: "", categoryId: "6f1a4d0f-12ad-40f1-b869-484d871457b9",
+    day: "2099-06-05", time: "18:30", venue: "Fixture venue", city: "Belgrade", country: "Serbia",
+    capacity: "8", audience: "public", communityId: "",
+  };
+  const now = new Date("2026-12-26T10:00:00Z");
+  const parsed = planRules.validatePlanForm(valid, now);
+  assert.equal(parsed.startsAt.toISOString(), "2099-06-05T16:30:00.000Z");
+  assert.equal(Object.keys(parsed.errors).length, 0);
+  const invalid = planRules.validatePlanForm({ ...valid, venue: "", capacity: "0", audience: "community" }, now);
+  assert.ok(invalid.errors.venue);
+  assert.ok(invalid.errors.capacity);
+  assert.ok(invalid.errors.communityId);
+  assert.equal(planRules.planDateTime("2026-03-29", "02:30"), null);
+  assert.equal(planRules.planDateTime("2026-02-31", "14:00"), null);
+  assert.ok(planRules.validatePlanForm({ ...valid, day: "2026-12-25" }, now).errors.time);
+});
+
+test("restricted plan covers reject public uploads and public covers validate file type and size", () => {
+  const image = { size: 1024, type: "image/png" };
+  assert.equal(planRules.planCoverError(image, true), null);
+  assert.match(planRules.planCoverError(image, false), /restricted plans/i);
+  assert.match(planRules.planCoverError({ ...image, type: "image/svg+xml" }, true), /Choose a JPG/);
+  assert.match(planRules.planCoverError({ ...image, size: 6 * 1024 * 1024 }, true), /5MB/);
+});
+
+test("expired and cancelled plans preserve confirmed membership when a leave is requested", async () => {
+  for (const ended of [
+    { status: "CANCELLED" },
+    { status: "COMPLETED" },
+    { start_time: new Date("2000-01-01") },
+  ]) {
+    const fixture = participationFixture(activityFixture(ended));
+    fixture.members.add("person-1");
+    assert.equal((await fixture.change("person-1", "leave")).status, "error");
+    assert.equal(fixture.members.size, 2);
+  }
+});
+
+const planReads = load("server/plan-queries.ts", {
+  "@/lib/prisma": { prisma: {} },
+  "@/server/content-access": access,
+});
+
+test("My Plans combines the existing visibility policy with ownership or confirmed participation and history", () => {
+  const now = new Date("2026-12-26T10:00:00Z");
+  const upcoming = planReads.myPlansWhere(viewer, now, false);
+  const past = planReads.myPlansWhere(viewer, now, true);
+  assert.equal(JSON.stringify(upcoming.AND[0]), JSON.stringify(access.visibleActivityWhere(viewer)));
+  assert.equal(upcoming.AND[1].OR[0].creator_id, viewer);
+  assert.equal(upcoming.AND[1].OR[1].activity_participants.some.user_id, viewer);
+  assert.equal(upcoming.AND[2].start_time.gt, now);
+  assert.equal(past.AND[2].OR[0].status.in[0], "CANCELLED");
+  assert.equal(past.AND[2].OR[1].start_time.lte, now);
+});
+
+function planMutationFixture(overrides = {}) {
+  const writes = [];
+  const activity = {
+    id: "dfa4e56a-84c4-4557-813d-fa24e73402d3",
+    creator_id: "host", status: "OPEN", start_time: new Date("2099-01-01"),
+    max_participants: 8, _count: { activity_participants: 4 },
+    ...overrides,
+  };
+  const tx = {
+    activities: {
+      findFirst: async ({ where }) => {
+        assert.equal(where.id, activity.id);
+        assert.equal(where.users.is.status, "ACTIVE");
+        return where.creator_id === activity.creator_id ? activity : null;
+      },
+      update: async ({ data }) => writes.push(data),
+    },
+    posts: { updateMany: async ({ where, data }) => {
+      assert.equal(where.activity_id, activity.id);
+      assert.equal(where.author_id, activity.creator_id);
+      writes.push(data);
+    } },
+  };
+  const actions = load("server/plan-mutations.ts", {
+    "@/lib/prisma": { prisma: { activities: { create: async (query) => { writes.push(query.data); return { id: activity.id }; } } } },
+    "@/lib/plans": planRules,
+    "@/server/plan-queries": planReads,
+    "@/server/activity-participation": { inLockedActivity: async (id, run) => {
+      assert.equal(id, activity.id);
+      return await run(tx);
+    } },
+    "next/cache": {},
+  });
+  return { activity, actions, writes };
+}
+
+test("publication creates the organizer row and announcement in one nested write", async () => {
+  const { actions, writes } = planMutationFixture();
+  await actions.publishPlan({ creator_id: "host", title: "Synthetic plan", max_participants: 1, start_time: new Date("2099-01-01") });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].status, "FULL");
+  assert.equal(writes[0].activity_participants.create.user_id, "host");
+  assert.equal(writes[0].posts.create.author_id, "host");
+});
+
+test("host writes enforce ownership and the confirmed capacity floor under the activity lock", async () => {
+  const { activity, actions, writes } = planMutationFixture();
+  const changes = { title: "Fixture", description: "", start_time: new Date("2099-01-02"), location_text: "New venue" };
+  assert.equal((await actions.managePlan("visitor", activity.id, changes)).status, "error");
+  assert.equal((await actions.managePlan("visitor", activity.id, null)).status, "error");
+  assert.equal((await actions.managePlan("host", activity.id, { ...changes, max_participants: 3 })).status, "error");
+  assert.equal(writes.length, 0);
+  assert.equal((await actions.managePlan("host", activity.id, { ...changes, max_participants: 4 })).status, "success");
+  assert.equal(writes[0].status, "FULL");
+  assert.equal(writes[1].max_participants, 4);
+  assert.equal(writes[1].location_text, "New venue");
+});
+
+test("host cancellation preserves history and historical plans reject editing", async () => {
+  const { activity, actions, writes } = planMutationFixture();
+  assert.equal((await actions.managePlan("host", activity.id, null)).status, "success");
+  assert.equal(writes.length, 1);
+  assert.deepEqual(Object.keys(writes[0]), ["status"]);
+  assert.equal(writes[0].status, "CANCELLED");
+  activity.status = "CANCELLED";
+  assert.equal((await actions.managePlan("host", activity.id, null)).status, "error");
+  const expired = planMutationFixture({ start_time: new Date("2000-01-01") });
+  assert.equal((await expired.actions.managePlan("host", expired.activity.id, null)).status, "error");
+  assert.equal(expired.writes.length, 0);
+});
+
+const unifiedCreate = load("lib/create-content.ts", { "@/lib/plans": planRules });
+const createQueryMocks = { "@/lib/prisma": { prisma: {} }, "@/server/content-access": access };
+const createReads = load("server/create-queries.ts", createQueryMocks);
+
+test("Create defaults to Plan and return paths accept only known application destinations", () => {
+  assert.equal(unifiedCreate.readCreateType("plan"), "plan");
+  assert.equal(unifiedCreate.readCreateType("post"), "post");
+  assert.equal(unifiedCreate.readCreateType(["alert"]), "plan");
+  assert.equal(unifiedCreate.readCreateType("community"), "plan");
+  assert.equal(unifiedCreate.myPlansBack("profile"), "/profile");
+  assert.equal(unifiedCreate.myPlansBack("//example.invalid"), "/home");
+  assert.equal(unifiedCreate.createBack("my-plans-profile"), "/my-plans?from=profile");
+  assert.equal(unifiedCreate.createBack("https://example.invalid"), "/home");
+  assert.equal(unifiedCreate.createBack("profile", { slug: "hikers" }), "/communities/hikers");
+});
+
+test("Post dates use the plan calendar, while alert times and deadlines validate actual local times", () => {
+  assert.equal(unifiedCreate.composerTime("post", "2026-12-23").toISOString(), "2026-12-23T11:00:00.000Z");
+  assert.equal(unifiedCreate.composerTime("post", "2026-02-31"), null);
+  assert.equal(unifiedCreate.composerTime("alert", "2026-03-29T02:30"), null);
+  assert.equal(unifiedCreate.composerTime("poll", "2026-12-27T19:00").toISOString(), "2026-12-27T18:00:00.000Z");
+  assert.equal(unifiedCreate.composerTime("poll", ""), null);
+});
+
+test("linked plans apply activity visibility and keep ownership and the exact community scope", () => {
+  const filter = createReads.linkablePlanWhere("synthetic-host", "community-id");
+  assert.equal(JSON.stringify(filter.AND[0]), JSON.stringify(access.visibleActivityWhere("synthetic-host")));
+  assert.equal(filter.AND[1].creator_id, "synthetic-host");
+  assert.equal(filter.AND[1].community_id, "community-id");
+  assert.equal(createReads.linkablePlanWhere("synthetic-host", null).AND[1].community_id, null);
+});
+
+test("restricted photo delivery checks post visibility before fetching bytes and forbids caching", async () => {
+  const id = "dfa4e56a-84c4-4557-813d-fa24e73402d3";
+  let authenticated = false;
+  let visible = false;
+  let reads = 0;
+  const { GET } = load("app/api/posts/[id]/image/route.ts", {
+    "@/lib/session": { getSessionUserId: async () => authenticated ? viewer : null },
+    "@/server/plan-queries": planReads,
+    "@/server/content-access": access,
+    "@/lib/prisma": { prisma: { posts: { findFirst: async ({ where }) => {
+      assert.equal(where.AND[0].id, id);
+      assert.equal(where.AND[0].image_url, `/api/posts/${id}/image`);
+      assert.equal(where.users.is.status, "ACTIVE");
+      assert.ok(where.AND.some((rule) => rule.OR?.some((item) => item.invite_visibility === "PUBLIC")));
+      return visible ? { image_path: `private-posts/${id}.jpg` } : null;
+    } } } },
+    "@/server/post-media": { readPrivatePostPhoto: async () => {
+      reads++;
+      return { body: "synthetic photo bytes", contentType: "image/jpeg" };
+    } },
+  });
+  const request = () => GET(null, { params: Promise.resolve({ id }) });
+  assert.equal((await request()).status, 404);
+  authenticated = true;
+  assert.equal((await request()).status, 404);
+  assert.equal(reads, 0);
+  visible = true;
+  const response = await request();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("content-type"), "image/jpeg");
+  assert.equal(reads, 1);
+});
+
+test("private photo uploads refuse public buckets and use a private same-origin delivery route", async () => {
+  let publicBucket = true;
+  let uploaded = null;
+  const { uploadPrivatePostPhoto, readPrivatePostPhoto } = load("server/post-media.ts", {
+    process: { env: { IRL_PRIVATE_POST_MEDIA_BUCKET: "fixture-bucket" } },
+    "@/server/plan-queries": planReads,
+    "@/lib/supabase": { createAdminSupabaseClient: () => ({ storage: {
+      getBucket: async () => ({ data: { public: publicBucket } }),
+      from: () => ({
+        upload: async (path, _, options) => { uploaded = { path, options }; return {}; },
+        download: async (path) => ({ data: path }),
+      }),
+    } }) },
+  });
+  const id = "dfa4e56a-84c4-4557-813d-fa24e73402d3";
+  const image = { type: "image/webp", arrayBuffer: async () => new ArrayBuffer(1) };
+  assert.equal(await uploadPrivatePostPhoto(id, image), null);
+  assert.equal(uploaded, null);
+  publicBucket = false;
+  const photo = await uploadPrivatePostPhoto(id, image);
+  assert.equal(photo.url, `/api/posts/${id}/image`);
+  assert.equal(uploaded.path, `private-posts/${id}.webp`);
+  assert.equal(uploaded.options.upsert, false);
+  assert.equal(await readPrivatePostPhoto(id, "../avatar.jpg"), null);
+  assert.equal((await readPrivatePostPhoto(id, uploaded.path)).contentType, "image/webp");
 });

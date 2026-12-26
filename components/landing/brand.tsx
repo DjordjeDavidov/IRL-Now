@@ -1,14 +1,6 @@
 import Link from "next/link";
 import styles from "./landing.module.css";
 
-export const brandIcons = {
-  icon: [
-    { url: "/brand/favicon.ico", sizes: "any" },
-    { url: "/brand/favicon.svg", type: "image/svg+xml" },
-  ],
-  apple: "/brand/app-icon.png",
-};
-
 export function LandingHeader({ demo = false }: { demo?: boolean }) {
   return (
     <header className={styles.header}>

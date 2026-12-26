@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Heart, Home, MessageCircleMore, Sparkles, Users2 } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { useUnreadNavCounts } from "@/components/application-navigation/use-unread-nav-counts";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { GlobalSearch } from "@/components/global-search";
@@ -27,8 +28,7 @@ const subscribeToHydration = () => () => {};
 export function Navbar({ user, logoutAction }: NavbarProps) {
   const [isVisible, setIsVisible] = useState(true);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
-  const [unreadCounts, setUnreadCounts] = useState<{ messagesUnreadCount: number; activityUnreadCount: number; userId: string } | null>(null);
-  const unreadForUser = unreadCounts?.userId === user?.id ? unreadCounts : null;
+  const unreadForUser = useUnreadNavCounts(user?.id);
   const isClient = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [profileMenuPosition, setProfileMenuPosition] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
   const lastScrollY = useRef(0);
@@ -127,56 +127,6 @@ export function Navbar({ user, logoutAction }: NavbarProps) {
       window.removeEventListener("scroll", updatePosition, true);
     };
   }, [isProfileMenuOpen]);
-
-  useEffect(() => {
-    if (!user) return;
-    const userId = user.id;
-    let isActive = true;
-
-    async function loadUnreadCounts() {
-      try {
-        const response = await fetch("/api/nav-counts", {
-          method: "GET",
-          cache: "no-store",
-        });
-
-        if (!response.ok) {
-          return;
-        }
-
-        const data = (await response.json()) as { messagesUnreadCount: number; activityUnreadCount: number };
-
-        if (isActive) {
-          setUnreadCounts({ ...data, userId });
-        }
-      } catch {
-        // Ignore transient badge refresh failures.
-      }
-    }
-
-    const intervalId = window.setInterval(() => {
-      void loadUnreadCounts();
-    }, 30000);
-
-    const handleFocus = () => {
-      void loadUnreadCounts();
-    };
-
-    const handleRefresh = () => {
-      void loadUnreadCounts();
-    };
-
-    void loadUnreadCounts();
-    window.addEventListener("focus", handleFocus);
-    window.addEventListener("syncup:counts-refresh", handleRefresh as EventListener);
-
-    return () => {
-      isActive = false;
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", handleFocus);
-      window.removeEventListener("syncup:counts-refresh", handleRefresh as EventListener);
-    };
-  }, [pathname, user]);
 
   const signedInNavItems = [
     {

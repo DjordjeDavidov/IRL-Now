@@ -2,15 +2,16 @@
 
 Dates use Europe/Belgrade. Preserve previous entries; append corrections or superseding decisions rather than erasing history.
 
-## Current handoff - 2026-12-25
+## Current handoff - 2026-12-26
 
-- **IRL-102/103/104 corrections** are implemented locally / Review. Google OAuth initiation passed from both auth screens with the configured Supabase project. Normal auth cutover is blocked on the missing identity columns in the configured database. The unified theme preference and revised landing examples are ready for review.
+- **IRL-103 development migration is applied.** The owner authorized the configured development/testing project. A verified pre-migration backup is retained locally. Supabase Auth is active at `http://localhost:3000`. Synthetic email confirmation, login, redirects, persistence, logout and legacy linking passed. Google account selection and signup email delivery remain pending.
+- **IRL-102/103/104 corrections** are implemented locally / Review. Google OAuth initiation passed from both auth screens with the configured Supabase project. The unified theme preference and revised landing examples are ready for review.
 - **IRL-102 landing follow-up** is implemented locally / Review. The public page now includes sample search, an interactive Belgrade preview, example people/community/plan cards, a registration CTA and a footer. Approved Terms and Privacy Policy destinations are still required for release.
 - Sprint **1**, combined iterations **1.2 and 1.3**, IRL-103 and IRL-104 implemented locally / Review. Supabase Auth cutover remains gated. Landing V2 and the public fictional demo remain available.
-- Branch `main`, HEAD `fb72d640ed6ac18f23dd9d285051d18aeba72e0a`. GitHub `DjordjeDavidov/IRL-Now`. Checkout remains at `C:/Users/User/Desktop/SyncUp/SyncUp`.
+- Branch `main`, HEAD `7aa6f872bb7ad3ab1ec2f29f5b5d13b1f170e654`. GitHub `DjordjeDavidov/IRL-Now`. Checkout remains at `C:/Users/User/Desktop/SyncUp/SyncUp`.
 - Sprint 0 implementation is retained. Authenticated browser and database verification and private media storage enforcement remain open. IRL-003 reliability is deferred to later QA.
-- Staging needs an isolated Supabase project and migrated database, SMTP, configured providers, recovery operations and approved legal URLs. See [Auth setup](AUTH_SETUP.md).
-- **Next iteration: Onboarding redesign**.
+- Production readiness still requires provider and email delivery acceptance, recovery operations and approved legal URLs. See [Auth setup](AUTH_SETUP.md).
+- **Sprint 2.1 Home Feed V2 is implemented locally / In review.** The shared root metadata now serves the IRL Now favicon across web routes. Home review is next. Onboarding redesign remains temporarily deferred.
 
 ## Sprint 0 handoff ? 2026-12-25
 
@@ -235,6 +236,48 @@ The following built-in ImageGen outputs were optimized as local WebP files.
 - [alex.webp](../public/landing/alex.webp). “Use case: photorealistic-natural. Fictional profile avatar for Alex, an adult Belgrade hobby photographer and weekend hiker. A friendly thoughtful person with short dark hair and round glasses, light windbreaker, smiling slightly at the camera outdoors beside trees. Casual editorial photo, natural skin texture and overcast daylight, centered loose head-and-shoulders crop suitable for a circular avatar, single person. Square, no text, branding or graphic overlays.”
 - [language.webp](../public/landing/language.webp). “Use case: photorealistic-natural. Landscape 3:2 editorial photo for a fictional Belgrade language-exchange meetup. Five adult friends at a long communal table in an independent coffee shop, exchanging conversation and notes, ceramic cups, one open blank notebook. Natural candid group scene, warmth, broad participation, no romantic posing. Soft window light, realistic textures, no legible text, logos or graphics.”
 - [tennis.webp](../public/landing/tennis.webp). “Use case: photorealistic-natural. Landscape 3:2 editorial photo for a fictional social tennis meetup. View across a clay tennis court at a low angle near golden hour, two adult recreational players on opposite sides of a net warming up, visible rackets and a tennis ball, friendly everyday community sports scene. Strong simple composition with visible court markings for a map thumbnail, natural light, no logos, text or graphic overlays.”
+
+## IRL-103 / iteration 3 - Cutover preflight
+
+Date **2026-12-25**, Europe/Belgrade. Branch `main`, base `7aa6f872bb7ad3ab1ec2f29f5b5d13b1f170e654`. Clean working tree at start. The application-side integration remains in review. Database cutover is blocked.
+
+- Confirmed that the configured application and direct database connections target the same hosted Supabase project as Auth. A PostgreSQL read-only transaction returned schema metadata and population booleans only. It found `public.users` rows both inside and outside the repository seed convention, an empty `auth.users` table, neither identity column, no identity index and no Prisma or Supabase migration ledger. An isolated environment could not be verified. The local Docker engine and Supabase CLI were unavailable.
+- Reviewed `prisma/migrations/20261225000100_add_supabase_identity/migration.sql`. It adds a nullable UUID and timestamp plus a unique UUID index, with no DML or key changes. `prisma validate` and an offline datamodel diff passed using synthetic connection strings. The currently generated Prisma Client already exposes both fields, so regeneration was unnecessary for this preflight.
+- `npm.cmd run test:security` passed **36/36** and `npm.cmd run typecheck -- --incremental false` passed. The previous Google redirect and PKCE checks were carried forward and were not repeated.
+- No migration, test accounts, Auth mode change, deployment or production data write. End-to-end Google and email registration/login, onboarding and Home redirects, session persistence/logout and legacy linking remain pending. The [cutover setup](AUTH_SETUP.md) records preconditions and manual Google account selection.
+- Next action is explicit authorization for an isolated development or staging target, followed by the single-migration and acceptance checks.
+
+## IRL-103 / iteration 4 - Authorized development migration and browser validation
+
+Date **2026-12-26**, Europe/Belgrade. Branch `main`, base `7aa6f872bb7ad3ab1ec2f29f5b5d13b1f170e654`. The earlier cutover preflight documentation was already uncommitted and was preserved.
+
+- The owner confirmed that the configured hosted database is for development/testing and authorized the prepared additive SQL. Verified that the app and direct connection matched the Auth project. Backed up the 34 `public` tables with PostgreSQL 17.12, checked the `pg_restore` inventory and full export, and verified the archive digest before migration. The local backup path is recorded in [Auth setup](AUTH_SETUP.md).
+- Applied only `20261225000100_add_supabase_identity/migration.sql` in one transaction. Verified the nullable UUID and timestamp and the valid unique index. Compared original row contents in all 34 tables and confirmed that all 27 existing application users and related records were unchanged. Neither a migration ledger nor the legacy auth implementation was changed.
+- Enabled development-only Supabase Auth at `http://localhost:3000` via the ignored environment override. The complete Prisma Client was already generated. Reloaded Next.js after the first browser callback exposed an older client still held in the running process. The application source was unchanged.
+- The live development browser passed the synthetic Supabase signup-link confirmation, new-user onboarding redirect and submission, returning-user email/password sign-in and Home redirect, persistence through refresh and navigation, and logout. A synthetic legacy account rejected an incorrect legacy password and linked using the correct password while preserving its user and profile UUIDs.
+- Public email signup was exercised with a reserved synthetic address and Supabase returned `email_address_invalid`. Signup email delivery awaits an approved inbox. The test used the official Admin-generated signup link to validate the session and confirmation path. Google registration/login awaits manual selection of a disposable Google account. A read-only checkpoint found no completed Google identity.
+- Three synthetic provider accounts and two linked synthetic app users were retained for review. One provider account came from diagnosing the pre-reload callback failure.
+- `npm.cmd run test:security` passed **36/36**. `npm.cmd run typecheck -- --incremental false` passed. No reset, deletion of existing users, production data changes or deployment.
+
+## Sprint 2 / iteration 2.1 - Home Feed V2 and responsive application navigation
+
+Date **2026-12-26**, Europe/Belgrade. Branch `main`, base `7aa6f872bb7ad3ab1ec2f29f5b5d13b1f170e654`. The existing uncommitted Auth Setup, Project Plan and Progress changes were preserved. Status **Implemented locally / In review**.
+
+- Applied the supplied Home Feed V2 design to `app/home/`. Desktop has a compact application rail and the plans, people and communities panels. The tablet and phone layout uses the compact header, next plan and fixed bottom navigation. `components/application-navigation/` provides the reusable navigation, account drawer, existing composer and shared unread counts. `components/home/` and the compact post card use the shared Electric Iris tokens and Inter.
+- `server/queries.ts` and `server/home-filters.ts` compose existing authorization rules for the two feed tabs, upcoming local activities and confirmed plans. For you retains the existing visible feed order. Following limits it to accounts the viewer follows. Nearby prioritizes Belgrade calendar days, then existing activity preferences, interest overlap and community relevance. Your plans links to the existing profile Activities tab. Recommendations reuse existing matching and community ranking, with actual profile routes and member counts. Post sharing opens the protected post route through native sharing, clipboard or a copyable field.
+- `app/auth/link/page.tsx` now provides visible legacy password recovery guidance and a separate link to reset the new sign-in password. Verified recovery for an unlinked legacy password still needs a supported account-verification process.
+- `npm.cmd run test:security` passed **42/42**, including all 36 prior tests and six Home-specific regressions for privacy, follow direction, confirmed attendance, local date bucketing, match tiers and the activity preview projection. `npm.cmd run typecheck -- --incremental false`, `npm.cmd run lint`, `npm.cmd run build` and `git diff --check` passed. ESLint reported the eight baseline warnings and no errors.
+- Authenticated Chrome review against loopback PostgreSQL used synthetic fixture accounts and the existing legacy sign-in path. System Light and Dark passed at 375, 390, 768, 1024 and 1440 px. Manual theme changes and persistence, the responsive navigation and account drawer, unread notifications, the activity strip, real feed tabs and destination links, publishing, like/unlike, comments, saves, the copyable share link and logout passed. A separately delayed and cancelled feed query verified loading, a safe error while nearby stayed available, and recovery. Empty plans, nearby results, Following and people suggestions were verified. Hidden fixture data and private authentication fields were absent from the rendered Home payload checked in the browser.
+- The six [Home review captures](review/irl-home-v2/) show desktop, tablet and phone in both themes. Native system-level sharing and live Supabase sign-in were outside the isolated browser pass. The prior Google acceptance and email delivery gates remain in [Auth Setup](AUTH_SETUP.md). Existing authentication configuration and hosted data were preserved.
+- Next gate is Home Feed V2 review. The onboarding redesign remains temporarily deferred and stays in the Sprint 1 backlog. Adopt the shared navigation as later application screens enter their own redesign iterations.
+
+## Sprint 2.1 follow-up - Site-wide IRL Now favicon
+
+Date **2026-12-26**, Europe/Belgrade. Branch `main`, base `7aa6f872bb7ad3ab1ec2f29f5b5d13b1f170e654`. Existing Home and authentication work was preserved. Status **Implemented locally / In review**.
+
+- Moved the existing IRL Now icon metadata to `app/layout.tsx` and removed redundant overrides from landing, demo and the shared authentication metadata. All pages inherit the adaptive SVG, ICO fallback and Apple touch icon.
+- Targeted ESLint, `npm.cmd run build` and `git diff --check` passed. The local production server returned the three icon tags on landing, demo, login, registration, password recovery, reset, email confirmation guidance and 404 pages. All three assets returned image responses.
+- Next gate is review alongside Home Feed V2. Onboarding remains deferred.
 
 ## Future iteration entry template
 

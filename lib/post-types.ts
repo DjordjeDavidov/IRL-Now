@@ -29,6 +29,11 @@ export type PostCommunityBadge = {
 export type PostActivityBadge = {
   id: string;
   title: string;
+  imageUrl?: string | null;
+  startsAt?: Date;
+  locationText?: string | null;
+  viewerStatus?: "hosting" | "joined" | null;
+  eventStatus?: "open" | "full" | "closed" | "cancelled";
 };
 
 export type PostComment = {
@@ -45,6 +50,7 @@ export type BasePost = {
   content: string;
   imageUrl: string | null;
   createdAt: Date;
+  locationText?: string | null;
   likesCount: number;
   likedByCurrentUser: boolean;
   savedByCurrentUser: boolean;

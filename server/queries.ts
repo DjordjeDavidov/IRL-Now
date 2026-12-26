@@ -1,5 +1,8 @@
 import "server-only";
 
+import { followingFeedFilter, homeNearbyWhere, homePlansWhere } from "@/server/home-filters";
+import { homeActivityPriority, type HomeFeedTab } from "@/lib/home-feed";
+
 import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
 import { Prisma } from "@/lib/prisma-generated";
 import { activity_status, community_visibility, invite_visibility } from "@/lib/prisma-generated";
@@ -137,57 +140,62 @@ export async function getOnboardingData() {
   };
 }
 
-export async function getHomeFeedData(userId: string) {
+export function getHomePosts(userId: string, tab: HomeFeedTab) {
+  return prisma.posts.findMany({
+    where: visiblePostWhere(userId, followingFeedFilter(userId, tab)),
+    orderBy: { created_at: "desc" },
+    take: 20,
+    include: feedPostInclude(userId),
+  });
+}
 
-  const [posts, currentUser] = await Promise.all([
-    prisma.posts.findMany({
-      where: visiblePostWhere(userId),
-      orderBy: { created_at: "desc" },
-      take: 20,
-      include: feedPostInclude(userId),
-    }),
-    prisma.users.findUnique({
-      where: { id: userId },
-      select: {
-        ...publicUserSelect,
-        profiles: { select: publicProfileSelect },
-        user_interests: { select: { interest_id: true } },
-        user_vibe_tags: { select: { vibe_tag_id: true } },
-        user_activity_preferences: { select: { category_id: true } },
-        user_languages: { select: { language_id: true } },
-        community_members: {
-          select: {
-            community_id: true,
-            communities: {
-              select: {
-                category: true,
-                custom_category: true,
-              },
+const homeActivitySelect = {
+  id: true,
+  title: true,
+  creator_id: true,
+  city: true,
+  location_text: true,
+  start_time: true,
+  image_url: true,
+  activity_categories: { select: { name: true } },
+} satisfies Prisma.activitiesSelect;
+
+export type HomeActivity = Prisma.activitiesGetPayload<{ select: typeof homeActivitySelect }>;
+
+export function getHomePlans(userId: string, now: Date) {
+  return prisma.activities.findMany({
+    where: homePlansWhere(userId, now),
+    orderBy: [{ start_time: "asc" }, { id: "asc" }],
+    take: 1,
+    select: homeActivitySelect,
+  });
+}
+
+export async function getHomeContext(userId: string) {
+  const currentUser = await prisma.users.findUnique({
+    where: { id: userId },
+    select: {
+      ...publicUserSelect,
+      profiles: { select: publicProfileSelect },
+      user_interests: { select: { interest_id: true, interests: { select: { slug: true } } } },
+      user_vibe_tags: { select: { vibe_tag_id: true } },
+      user_activity_preferences: { select: { category_id: true } },
+      user_languages: { select: { language_id: true } },
+      community_members: {
+        select: {
+          community_id: true,
+          communities: {
+            select: {
+              category: true,
+              custom_category: true,
             },
           },
         },
-        activity_participants: {
-          select: {
-            activity_id: true,
-          },
-        },
-        follows_follows_follower_idTousers: {
-          select: {
-            following_id: true,
-          },
-        },
-        follows_follows_following_idTousers: {
-          select: {
-            follower_id: true,
-          },
-        },
       },
-    }),
-  ]);
+    },
+  });
 
-  if (!currentUser) {
-    throw new Error("Current user not found.");
-  }
+  if (!currentUser) throw new Error("Current user not found.");
 
   const userCity = currentUser.profiles?.city || null;
   const userCountry = currentUser.profiles?.country || null;
@@ -196,6 +204,17 @@ export async function getHomeFeedData(userId: string) {
   const userActivityCategoryIds = currentUser.user_activity_preferences.map((pref) => pref.category_id);
   const userLanguageIds = currentUser.user_languages.map((language) => language.language_id);
   const joinedCommunityIds = currentUser.community_members.map((membership) => membership.community_id);
+
+  return {
+    currentUser, userCity, userCountry, userInterestIds, userVibeTagIds,
+    userActivityCategoryIds, userLanguageIds, joinedCommunityIds,
+  };
+}
+
+type HomeContext = Awaited<ReturnType<typeof getHomeContext>>;
+
+export async function getHomePeople(userId: string, context: HomeContext) {
+  const { currentUser, userCity, userCountry, userInterestIds, userVibeTagIds, userActivityCategoryIds, userLanguageIds, joinedCommunityIds } = context;
 
   const peopleFilterOr: Prisma.usersWhereInput[] = [];
   if (userCity) {
@@ -220,6 +239,58 @@ export async function getHomeFeedData(userId: string) {
     peopleFilterOr.push({ community_members: { some: { community_id: { in: joinedCommunityIds } } } });
   }
 
+  const peopleCandidates = await prisma.users.findMany({
+    where: {
+      AND: [visibleProfileWhere(userId), {
+        id: { not: userId },
+        OR: peopleFilterOr.length > 0 ? peopleFilterOr : [{ profiles: { isNot: null } }],
+      }],
+    },
+    select: {
+      ...publicUserSelect,
+      profiles: { select: publicProfileSelect },
+      user_interests: { select: { interest_id: true, interests: { select: { name: true } } } },
+      user_vibe_tags: { select: { vibe_tag_id: true } },
+      user_activity_preferences: { select: { category_id: true } },
+      user_languages: { select: { language_id: true } },
+      community_members: {
+        select: {
+          community_id: true,
+          communities: {
+            select: {
+              category: true,
+              custom_category: true,
+            },
+          },
+        },
+      },
+    },
+    take: 40,
+  });
+  const currentMatchUser = toMatchableUser(currentUser);
+
+  return peopleCandidates
+    .map((person) => {
+      const match = calculateUserMatchScore(currentMatchUser, toMatchableUser(person));
+      return {
+        id: person.id,
+        username: person.username,
+        profiles: person.profiles,
+        matchScore: match.percentage,
+        score: match.percentage,
+        sharedInterests: person.user_interests
+          .filter((interest) => userInterestIds.includes(interest.interest_id))
+          .map((interest) => interest.interests.name)
+          .sort(),
+      };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .map(({ score, ...person }) => person);
+}
+
+export async function getHomeCommunities(userId: string, context: HomeContext) {
+  const { userCity, userCountry, userInterestIds, userVibeTagIds } = context;
   const hasUserPreferences = userInterestIds.length > 0 || userVibeTagIds.length > 0;
 
   // Community recommendation logic:
@@ -248,109 +319,32 @@ export async function getHomeFeedData(userId: string) {
     ];
   }
 
-  const [peopleCandidates, communityCandidates, activityCandidates] = await Promise.all([
-    prisma.users.findMany({
-      where: {
-        AND: [visibleProfileWhere(userId), {
-          id: { not: userId },
-          OR: peopleFilterOr.length > 0 ? peopleFilterOr : [{ profiles: { isNot: null } }],
-        }],
-      },
-      select: {
-        ...publicUserSelect,
-        profiles: { select: publicProfileSelect },
-        user_interests: { select: { interest_id: true } },
-        user_vibe_tags: { select: { vibe_tag_id: true } },
-        user_activity_preferences: { select: { category_id: true } },
-        user_languages: { select: { language_id: true } },
-        community_members: {
-          select: {
-            community_id: true,
-            communities: {
-              select: {
-                category: true,
-                custom_category: true,
-              },
-            },
-          },
+  const communityCandidates = await prisma.communities.findMany({
+    where: communityWhere,
+    include: {
+      _count: {
+        select: {
+          community_members: true,
         },
       },
-      take: 40,
-    }),
-    prisma.communities.findMany({
-      where: communityWhere,
-      include: {
-        _count: {
-          select: {
-            community_members: true,
-          },
-        },
-        community_interests: {
-          select: {
-            interest_id: true,
-          },
-        },
-        community_vibe_tags: {
-          select: {
-            vibe_tag_id: true,
-          },
+      community_interests: {
+        select: {
+          interest_id: true,
         },
       },
-      orderBy: {
-        community_members: {
-          _count: "desc",
+      community_vibe_tags: {
+        select: {
+          vibe_tag_id: true,
         },
       },
-      take: 40,
-    }),
-    prisma.activities.findMany({
-      where: {
-        ...upcomingActivityWhere(userId, new Date()),
-        status: "OPEN",
-        activity_participants: { none: { user_id: userId } },
+    },
+    orderBy: {
+      community_members: {
+        _count: "desc",
       },
-      orderBy: { start_time: "asc" },
-      take: 50,
-      include: {
-        _count: {
-          select: {
-            activity_participants: true,
-          },
-        },
-        communities: true,
-      },
-    }),
-  ]);
-
-  const currentMatchUser = toMatchableUser(currentUser);
-
-  const people = peopleCandidates
-    .map((person) => {
-      const match = calculateUserMatchScore(currentMatchUser, toMatchableUser(person));
-      const sharedCommunityCount = match.breakdown.sharedCommunities;
-      const sharedInterestCount = match.breakdown.sharedInterests;
-      const locationLabel =
-        person.profiles?.city && person.profiles?.country
-          ? `${person.profiles.city}, ${person.profiles.country}`
-          : person.profiles?.city || person.profiles?.country || null;
-
-      return {
-        id: person.id,
-        username: person.username,
-        profiles: person.profiles,
-        matchScore: match.percentage,
-        score: match.percentage,
-        matchContext:
-          sharedCommunityCount > 0
-            ? `${sharedCommunityCount} shared ${sharedCommunityCount === 1 ? "community" : "communities"}`
-            : sharedInterestCount > 0
-              ? `${sharedInterestCount} shared ${sharedInterestCount === 1 ? "interest" : "interests"}`
-              : locationLabel || "Suggested from your wider SyncUp network",
-      };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 4)
-    .map(({ score, ...person }) => person);
+    },
+    take: 40,
+  });
 
   let communities = communityCandidates
     .map((community) => {
@@ -437,25 +431,49 @@ export async function getHomeFeedData(userId: string) {
     communities = [...communities, ...scoredAdditional];
   }
 
-  const activities = activityCandidates
+  return communities;
+}
+
+export async function getHomeNearby(userId: string, context: HomeContext, now: Date) {
+  const { currentUser, userCity, userCountry, userInterestIds, userActivityCategoryIds, joinedCommunityIds } = context;
+  const where = homeNearbyWhere(userId, userCity, userCountry, now);
+  if (!where) return [];
+
+  const interestSlugs = new Set(currentUser.user_interests.map(({ interests }) => interests.slug));
+  const activityCandidates = await prisma.activities.findMany({
+    where,
+    orderBy: [{ start_time: "asc" }, { id: "asc" }],
+    take: 50,
+    select: {
+      ...homeActivitySelect,
+      category_id: true,
+      activity_categories: { select: { name: true, slug: true } },
+      communities: { select: { community_interests: { select: { interest_id: true } } } },
+      community_id: true,
+      _count: { select: { activity_participants: true } },
+    },
+  });
+
+  return activityCandidates
     .map((activity) => {
-      const sameCity = activity.city && userCity && activity.city === userCity;
-      const sameCountry = activity.country && userCountry && activity.country === userCountry;
       const categoryMatch =
-        activity.category_id && userActivityCategoryIds.includes(activity.category_id);
+        (activity.category_id && userActivityCategoryIds.includes(activity.category_id)) ||
+        (activity.activity_categories && interestSlugs.has(activity.activity_categories.slug)) ||
+        activity.communities?.community_interests.some(({ interest_id }) => userInterestIds.includes(interest_id));
       const communityMatch =
         activity.community_id && joinedCommunityIds.includes(activity.community_id);
 
       return {
         ...activity,
         score:
-          (sameCity ? 4 : sameCountry ? 1 : 0) +
           (categoryMatch ? 4 : 0) +
           (communityMatch ? 3 : 0) +
           Math.min(activity._count.activity_participants / 15, 2),
       };
     })
     .sort((a, b) => {
+      const dayPriority = homeActivityPriority(a.start_time, now) - homeActivityPriority(b.start_time, now);
+      if (dayPriority !== 0) return dayPriority;
       if (b.score !== a.score) {
         return b.score - a.score;
       }
@@ -464,13 +482,6 @@ export async function getHomeFeedData(userId: string) {
     })
     .slice(0, 4)
     .map(({ score, ...activity }) => activity);
-
-  return {
-    posts,
-    people,
-    communities,
-    activities,
-  };
 }
 
 async function getProfilePageDataForTarget(viewerId: string, targetUserId: string) {

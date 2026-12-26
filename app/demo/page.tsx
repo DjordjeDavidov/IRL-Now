@@ -2,14 +2,13 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, MapPin } from "lucide-react";
-import { brandIcons, LandingHeader } from "@/components/landing/brand";
+import { LandingHeader } from "@/components/landing/brand";
 import { categories, categoryImage } from "@/components/landing/categories";
 import styles from "@/components/landing/landing.module.css";
 
 export const metadata: Metadata = {
   title: "Explore a demo | IRL Now",
   description: "Browse fictional IRL Now activities in a read-only demo.",
-  icons: brandIcons,
 };
 
 type Props = { searchParams: Promise<{ category?: string | string[] }> };

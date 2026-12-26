@@ -1,6 +1,6 @@
 # IRL Now project plan
 
-Last updated **2026-12-25** for the Sprint 1 IRL-102 landing follow-up. Current delivery steering supersedes the affected Revision 7 gates.
+Last updated **2026-12-26** for Sprint 2, iteration 2.1 (Home Feed V2 and responsive application navigation). Current delivery steering supersedes the affected Revision 7 gates.
 
 ## Sources and reconciliation
 
@@ -51,19 +51,29 @@ Record the IRL-008 environment blocker and finish browser acceptance when a veri
 | --- | --- | --- |
 | IRL-102 - Landing Page Redesign and Brand Foundation | Implemented locally / Review | Review actual desktop, tablet and mobile captures and validate auth behavior later in an isolated end-to-end environment. |
 | IRL-102 - Landing follow-up | Implemented locally / Review | Review full-page light and dark captures. Footer legal links require approved Terms and Privacy Policy destinations before release. |
-| IRL-103 - Supabase Auth Migration | Application integration implemented locally / Review. Cutover blocked. | Review the additive migration and exercise email/SMTP, Google, Apple, recovery, legacy claims, session behavior and rollback in staging. |
+| IRL-103 - Supabase Auth Migration | Additive migration applied on the authorized development database. Development Supabase Auth active / Review. | Finish manual Google acceptance and signup email delivery. Production cutover remains gated. See [Auth setup](AUTH_SETUP.md). |
 | IRL-104 - Login and Register Redesign | Implemented locally / Review | Review the responsive and dark captures. Publish and configure approved Terms of Service and Privacy Policy URLs before launch. |
 
-Next iteration is **Onboarding redesign**. Preserve routing for both new and returning users. The public brand foundations cover Landing V2, its follow-up previews, the demo and authentication. Production Discover and map work stays in Sprint 3.
+The **Onboarding redesign is temporarily deferred** and remains in the backlog. Preserve routing for new and returning users when it resumes. Production Discover and map work stays in Sprint 3.
+
+## Sprint 2, iteration 2.1 - Home Feed V2
+
+| Scope | Status and acceptance |
+| --- | --- |
+| Home and responsive application navigation | Implemented locally / Review against the approved Home Feed V2 board. Desktop uses an icon rail and contextual panels. Tablet and mobile use a compact header, next-plan card and bottom navigation. |
+| Feed, activities and recommendations | Uses the existing authorization and recommendation rules, actual confirmed attendance, and two real feed views. Review browser evidence in [Progress](PROGRESS.md) and [Home review captures](review/irl-home-v2/). |
+| Legacy account linking recovery | The claim screen explains how to get help with the legacy password and links to reset the new provider password. A verified recovery flow for unlinked legacy credentials remains a release dependency. |
+
+The next gate is review and acceptance of Home Feed V2. The shared navigation can be adopted as subsequent screens are redesigned. No new ticket ID is assigned to this iteration.
 
 ## Revision 7 delivery sequence
 
 | Sprint | Goal and gate |
 | --- | --- |
 | 0 | Source audit, security and core stabilization, including IRL-008/009/010 and the IRL-011 baseline. |
-| 1 | Public Landing V2 (IRL-102), staged Supabase Auth integration (IRL-103) and shared authentication redesign (IRL-104), followed by onboarding redesign. |
+| 1 | Public Landing V2 (IRL-102), staged Supabase Auth integration (IRL-103) and shared authentication redesign (IRL-104), with onboarding redesign temporarily deferred. |
 | 1B | Review the IRL-001/002 implementation and outstanding database/browser acceptance. IRL-003 reliability is deferred to later QA. |
-| 2 | Activity lifecycle and Home. Validate counts, capacity, permissions, host and participant states. |
+| 2 | Activity lifecycle and Home. Iteration 2.1 implements Home Feed V2 and responsive navigation. Review activity permissions, host and participant states, and the separate capacity acceptance gates. |
 | 3 | Discover and map. Unify list/map filters and search, with a map event horizon of at most seven days and today/tomorrow prioritized. |
 | 4 | Communities 2.0. My Communities, Upcoming, recommendations, membership and visibility. |
 | 5 | Profiles, connections and business foundation. Verify existing follow semantics and establish business ownership and official events. |

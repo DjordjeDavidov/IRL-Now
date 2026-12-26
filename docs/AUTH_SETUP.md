@@ -60,3 +60,44 @@ Use the [Supabase SSR guide](https://supabase.com/docs/guides/auth/server-side/c
 - Use application suspension while access is being revoked. There is no app account-deletion workflow. Before an authorized hard delete of a linked application user, revoke the provider sessions and remove or disable that Supabase identity. Deleting only the application row leaves the provider identity eligible to provision a new profile on a fresh sign-in. Review this sequence in staging before enabling the mode.
 - Logout clears the browser and asks Supabase to revoke that refresh session. Supabase bearer access tokens can remain valid until expiry. Password changes also advance an application token cutoff and request global refresh revocation. Confirm provider revocation in staging, including partial failures. If global revocation fails, a refresh session could still mint a later token. Keep expiry short and agree on operational monitoring and recovery for these failures. [Supabase sign-out behavior](https://supabase.com/docs/reference/javascript/auth-signout)
 - Rehearse rollback before enabling real sign-ups. Stop new identity writes before reverting auth mode. Keep the mapping and app IDs. Switching the flag back restores legacy login for valid legacy credentials, but Supabase-only accounts cannot use that login. Plan continuity for those accounts and for password changes made since cutover. Retain mappings and application data through a rollback.
+
+## Cutover preflight — 2026-12-25
+
+The configured application and direct database connections both point to the hosted Supabase project used for Auth. Read-only inspection confirmed that `public.users` includes repository demo seeds and accounts outside those seeds. `auth.users` was empty. The project's deployment role and the provenance of the other application accounts were unverified, so the configured database was treated as potentially live. No migration, account writes or authentication-mode change occurred.
+
+Both required database columns and the `users_supabase_auth_id_key` index are absent. The generated Prisma Client already includes both fields. Schema validation and an offline Prisma diff confirmed that the prepared SQL adds only the nullable UUID, the nullable timestamp and the unique index. It performs no updates to user rows or relationship keys.
+
+1. Identify and explicitly authorize an isolated development or staging project and its application database. Use synthetic fixtures. Escalate for approval if a target contains real user data.
+2. Check that environment's migration history before applying the single prepared migration. Neither the Prisma nor the Supabase migration ledger was present on the configured database. Review baselining or other existing history before bulk migration commands. `prisma migrate deploy` applies all pending migrations. [Prisma deployment behavior](https://www.prisma.io/docs/orm/v6/prisma-migrate/workflows/development-and-production)
+3. After applying the reviewed change on the authorized target, verify both types and nullability and confirm that the unique index covers `supabase_auth_id`. Check existing synthetic fixture IDs and relationship counts before and after. Regenerate Prisma Client if it lacks either field.
+4. Point the development server to that database and Auth project. Set `IRL_AUTH_MODE=supabase` and `IRL_AUTH_SITE_URL` for that environment. Use the same origin in the browser and Supabase allowlist. Preserve the legacy path during acceptance.
+
+### Development acceptance
+
+Google OAuth initiation and PKCE were verified earlier. Complete the following on the authorized, migrated environment:
+
+| Check | Expected result |
+| --- | --- |
+| Google registration | In a private browser window, open `/register`, choose **Continue with Google** and manually select a disposable Google test account new to the target. The callback opens `/onboarding`. |
+| Google login | Complete the synthetic profile, log out, open `/login` and select the same Google account. The callback opens `/home` and reuses the same application UUID. |
+| Email/password registration and login | Register using a controlled test inbox. Follow the confirmation link and verify `/onboarding`. Complete the profile, log out and log in by email, then verify `/home`. |
+| Persistence and logout | Reload a protected page and open it in a second tab in the same browser session. Both retain access. Log out and reload both tabs. Protected pages redirect to login. |
+| Existing account linking | Use a dedicated synthetic legacy account with known credentials and a recorded app UUID and related records. Verify the same email in Supabase, confirm the redirect to `/auth/link`, then supply the existing application password. The original UUID and related records are retained. An incorrect password leaves the account unlinked. |
+
+## Authorized development cutover — 2026-12-26
+
+The owner confirmed that the configured hosted Supabase project is for development/testing and approved the prepared migration. The app, direct database connection and Auth project matched. Before applying the SQL, a custom-format PostgreSQL backup captured the schema and data for all 34 `public` tables. Its archive inventory and full export were verified with `pg_restore`, and its SHA-256 digest was checked again before the migration. The access-restricted local copy is outside the Git checkout at `C:/Users/User/Desktop/SyncUp/.irl103-backup-20261225-233505Z/public-before-supabase-auth.dump`. There were no provider users at backup time. [Supabase backup guidance](https://supabase.com/docs/guides/platform/backups)
+
+The two statements in `20261225000100_add_supabase_identity/migration.sql` committed in one transaction on the authorized database. Both nullable fields and the valid unique index were checked after commit. All 34 existing application tables, including the 27 existing user records and their relations, matched their pre-migration contents. This target had no Prisma or Supabase migration ledger, so the SQL was applied directly. Reconcile the baseline before any future bulk migration command on this target.
+
+Supabase Auth is active at `http://localhost:3000` through the ignored `.env.development.local` override. The generated Prisma Client already had both fields. An initial callback exposed a stale Prisma Client in the running Next.js process. Reloading that process resolved the callback without an application code change. Legacy authentication remains available in the code.
+
+| Development check | Actual result |
+| --- | --- |
+| Additive migration and record preservation | Passed. The transaction verified both column types, the unique index and unchanged original table contents. |
+| Email confirmation and new-user redirect | Passed in Chrome using a Supabase Admin-generated signup link for a synthetic account. The existing callback provisioned the app account and sent it to `/onboarding`. The onboarding form saved the synthetic profile. |
+| Email/password login and returning-user redirect | Passed. The same synthetic account reached `/home` with its original application UUID. |
+| Session persistence and logout | Passed. Home and Settings remained available through refresh and navigation. Logout cleared the app session cookie and a direct Home request redirected to login. |
+| Existing account linking | Passed with a synthetic legacy user. An incorrect password left the record unlinked. The correct legacy password linked the provider identity and preserved the original application and profile UUIDs. |
+| Signup email delivery | Pending an approved test inbox. Supabase returned `email_address_invalid` for the reserved synthetic address used in the registration form. The Admin-generated signup link exercised confirmation without mail delivery. [Supabase Auth error codes](https://supabase.com/docs/guides/auth/debugging/error-codes) · [Supabase Admin signup links](https://supabase.com/docs/reference/javascript/auth-admin-generatelink) |
+| Google registration and login | Pending manual test-account selection through the sequence above. Prior OAuth initiation and PKCE checks remain recorded. |

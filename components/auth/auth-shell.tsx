@@ -2,13 +2,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
-import { brandIcons } from "@/components/landing/brand";
 import { ThemeSelect } from "@/components/theme-preference";
 import landing from "@/components/landing/landing.module.css";
 import styles from "./auth.module.css";
 
 export function authMetadata(title: string) {
-  return { title: `${title} | IRL Now`, icons: brandIcons, robots: { index: false, follow: false } };
+  return { title: `${title} | IRL Now`, robots: { index: false, follow: false } };
 }
 
 function Wordmark({ mobile = false }: { mobile?: boolean }) {

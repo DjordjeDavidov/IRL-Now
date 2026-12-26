@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { HomeAvatar, HomeThumbnail } from "@/components/home/home-media";
+import { formatHomeActivityTime } from "@/lib/home-feed";
+import homeStyles from "@/components/home/home.module.css";
 import { LikeButton } from "@/components/post-like-button";
 import { PostCommentsModal } from "@/components/post-comments-modal";
 import { PostActionForm } from "@/components/post-action-form";
@@ -10,16 +13,20 @@ import { InteractionState } from "@/lib/interaction-state";
 import { PollPost, SyncUpPost } from "@/lib/post-types";
 import {
   Bookmark,
+  Check,
+  Ellipsis,
+  Heart,
   CalendarClock,
   Globe2,
   MapPin,
   Share,
   Users,
 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 type Props = {
   post: SyncUpPost;
+  homePublicationTime?: string;
   action: (formData: FormData) => Promise<void>;
   saveAction: (formData: FormData) => Promise<void>;
   commentAction: (state: InteractionState, formData: FormData) => Promise<InteractionState>;
@@ -335,6 +342,7 @@ function PostBody({
 
 export function PostCard({
   post,
+  homePublicationTime,
   action,
   saveAction,
   commentAction,
@@ -346,8 +354,14 @@ export function PostCard({
 }: Props) {
   const [likesCount, setLikesCount] = useState(post.likesCount);
   const [liked, setLiked] = useState(post.likedByCurrentUser);
+  const likeInFlight = useRef(false);
+  const [feedback, setFeedback] = useState("");
+  const [shareLink, setShareLink] = useState<string | null>(null);
 
   const handleLike = useCallback(async () => {
+    if (likeInFlight.current) return;
+    likeInFlight.current = true;
+    setFeedback("");
     const newLiked = !liked;
     setLiked(newLiked);
     setLikesCount(prev => newLiked ? prev + 1 : prev - 1);
@@ -356,12 +370,138 @@ export function PostCard({
       const formData = new FormData();
       formData.append('postId', post.id);
       await action(formData);
-    } catch (error) {
-      // Revert on error
+    } catch {
+      setFeedback("Could not update the like. Try again.");
       setLiked(!newLiked);
       setLikesCount(prev => newLiked ? prev - 1 : prev + 1);
+    } finally {
+      likeInFlight.current = false;
     }
   }, [liked, action, post.id]);
+
+  const plan = post.type === "invite_post" ? post.invite : post.type === "activity_post" ? post.activityPost : null;
+  const ownerControls = post.isOwner ? (
+    <PostOwnerActions
+      cancelAction={plan ? cancelAction : undefined}
+      canEditPlan={Boolean(plan)}
+      content={post.content}
+      deleteAction={deleteAction}
+      locationText={plan?.locationText}
+      postId={post.id}
+      startsAt={plan?.startsAt}
+      title={plan?.title}
+      updateAction={plan ? updateAction : undefined}
+    />
+  ) : null;
+
+  async function sharePost() {
+    const url = new URL(`/posts/${post.id}`, window.location.origin).href;
+    setFeedback("");
+    setShareLink(null);
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ url });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        setFeedback("Post link copied.");
+        return;
+      }
+    } catch {
+      // The browser may restrict clipboard access.
+    }
+    setShareLink(url);
+  }
+
+  if (homePublicationTime) {
+    const planTitle = post.activity?.title ?? plan?.title;
+    const planStart = post.activity?.startsAt ?? plan?.startsAt;
+    const planLocation = post.activity?.locationText ?? plan?.locationText;
+    const planStatus = post.activity?.eventStatus ?? plan?.status;
+    const viewerStatus = post.activity?.viewerStatus;
+    const activityMeta = (
+      <>
+        <HomeThumbnail url={post.activity?.imageUrl} />
+        <span className={homeStyles.itemText}>
+          <strong>{planTitle}</strong>
+          {planStart && <span className={homeStyles.meta}><CalendarClock aria-hidden="true" /><time dateTime={planStart.toISOString()}>{formatHomeActivityTime(planStart)}</time></span>}
+          {planLocation && <span className={homeStyles.meta}><MapPin aria-hidden="true" /><span>{planLocation}</span></span>}
+        </span>
+      </>
+    );
+    return (
+      <article className={homeStyles.post} aria-label={`Post by ${post.author.name}`}>
+        <div className={homeStyles.postTop}>
+          <Link href={getAuthorProfileHref(post.author.username)} className={homeStyles.author} aria-label={`Open ${post.author.name}'s profile`}>
+            <HomeAvatar name={post.author.name} url={post.author.avatarUrl} />
+            <span className={homeStyles.itemText}>
+              <strong>{post.author.name}</strong>
+              <span className={homeStyles.meta}>
+                <time dateTime={post.createdAt.toISOString()}>{homePublicationTime}</time>
+                {post.locationText && post.locationText !== planLocation && <span>· {post.locationText}</span>}
+              </span>
+            </span>
+          </Link>
+          <details className={homeStyles.postMenu}>
+            <summary className={homeStyles.iconButton} title="Post options" aria-label="Post options"><Ellipsis aria-hidden="true" /></summary>
+            <div className={homeStyles.menuContent}>
+              <Link href={`/posts/${post.id}`}>Open post</Link>
+              <form action={saveAction}>
+                <input type="hidden" name="postId" value={post.id} />
+                <button type="submit"><Bookmark aria-hidden="true" />{post.savedByCurrentUser ? "Remove from saved" : "Save post"}</button>
+              </form>
+              {ownerControls && <div className={homeStyles.legacyTool}>{ownerControls}</div>}
+            </div>
+          </details>
+        </div>
+        {post.community && <Link className={homeStyles.contextLink} href={`/communities/${post.community.slug}`}>{post.community.name}</Link>}
+        {post.type === "alert_post" && <h2 className={homeStyles.postTitle}>{post.alert.title}</h2>}
+        {post.content && <p className={homeStyles.postBody}>{post.content}</p>}
+        {post.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={homeStyles.postImage} src={post.imageUrl} alt="Post attachment" loading="lazy" />
+        )}
+        {post.type === "poll_post" && (
+          <div className={homeStyles.legacyTool}>
+            <h2 className={homeStyles.postTitle}>{post.poll.question}</h2>
+            <PollOptions post={post} voteAction={voteAction} />
+          </div>
+        )}
+        {planTitle && (
+          <div className={homeStyles.postPlan}>
+            {post.activity ? <Link href={`/activity/${post.activity.id}`}>{activityMeta}</Link> : <div>{activityMeta}</div>}
+            {viewerStatus && <span className={homeStyles.status}><Check aria-hidden="true" />{viewerStatus === "hosting" ? "Hosting" : "You joined"}</span>}
+            {planStatus && planStatus !== "open" && <span className={homeStyles.planStatus}>{planStatus === "closed" ? "Ended" : planStatus === "full" ? "Full" : "Cancelled"}</span>}
+            {plan?.canJoin && plan.activityId && (
+              <PostActionForm action={joinAction} className={homeStyles.join} hiddenFields={{ activityId: plan.activityId }} idleLabel="Join" pendingLabel="Joining…" />
+            )}
+          </div>
+        )}
+        <div className={homeStyles.postActions}>
+          <button aria-label={`${liked ? "Unlike" : "Like"} post, ${likesCount} likes`} aria-pressed={liked} className={homeStyles.iconButton} onClick={handleLike} type="button">
+            <Heart aria-hidden="true" /> {likesCount}
+          </button>
+          <PostCommentsModal action={commentAction} comments={post.comments} commentsCount={post.commentsCount} compactClassName={homeStyles.iconButton} postId={post.id} />
+          <button className={homeStyles.iconButton} aria-label="Share post" title="Share post" type="button" onClick={sharePost}><Share aria-hidden="true" /></button>
+          {feedback && <span className={homeStyles.feedback} role="status">{feedback}</span>}
+        </div>
+        {shareLink && (
+          <label className={homeStyles.shareLink}>
+            <span role="status">Copy the post link</span>
+            <input readOnly type="url" value={shareLink} onFocus={(event) => event.currentTarget.select()} />
+          </label>
+        )}
+      </article>
+    );
+  }
+
   return (
     <article className="group relative overflow-hidden rounded-2xl border border-white/8 bg-[linear-gradient(180deg,rgba(24,32,52,0.94),rgba(11,16,28,0.96))] p-4 shadow-[0_18px_48px_rgba(2,6,23,0.34),0_0_0_1px_rgba(255,255,255,0.02),0_0_28px_rgba(99,102,241,0.06)] transition-all duration-200 hover:scale-[1.01] hover:border-indigo-300/20 hover:shadow-[0_24px_56px_rgba(2,6,23,0.42),0_0_0_1px_rgba(129,140,248,0.08),0_0_36px_rgba(99,102,241,0.1)] sm:p-6">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(129,140,248,0.12),transparent_32%),radial-gradient(circle_at_bottom_left,rgba(56,189,248,0.07),transparent_28%)] opacity-80" />
@@ -416,37 +556,7 @@ export function PostCard({
 
       <PostBody joinAction={joinAction} post={post} voteAction={voteAction} />
 
-      {post.isOwner ? (
-        <PostOwnerActions
-          cancelAction={post.type === "invite_post" || post.type === "activity_post" ? cancelAction : undefined}
-          canEditPlan={post.type === "invite_post" || post.type === "activity_post"}
-          content={post.content}
-          deleteAction={deleteAction}
-          locationText={
-            post.type === "invite_post"
-              ? post.invite.locationText
-              : post.type === "activity_post"
-                ? post.activityPost.locationText
-                : null
-          }
-          postId={post.id}
-          startsAt={
-            post.type === "invite_post"
-              ? post.invite.startsAt
-              : post.type === "activity_post"
-                ? post.activityPost.startsAt
-                : null
-          }
-          title={
-            post.type === "invite_post"
-              ? post.invite.title
-              : post.type === "activity_post"
-                ? post.activityPost.title
-                : undefined
-          }
-          updateAction={post.type === "invite_post" || post.type === "activity_post" ? updateAction : undefined}
-        />
-      ) : null}
+      {ownerControls}
 
       <div className="relative mt-5 flex items-center justify-between px-1 text-sm">
         <p className="font-medium text-muted-foreground">

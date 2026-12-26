@@ -29,6 +29,7 @@ type PostRecord = {
   activities: {
     id: string;
     creator_id: string;
+    image_url?: string | null;
     title: string;
     location_text: string | null;
     start_time: Date;
@@ -121,6 +122,7 @@ export function mapPostRecordToPost(post: PostRecord, currentUserId: string): Sy
       avatarUrl: post.users.profiles?.avatar_url ?? null,
     },
     content: post.content,
+    locationText: post.location_text,
     imageUrl: post.image_url,
     createdAt: post.created_at,
     likesCount: post.post_likes.length,
@@ -138,12 +140,21 @@ export function mapPostRecordToPost(post: PostRecord, currentUserId: string): Sy
         avatarUrl: comment.users.profiles?.avatar_url ?? null,
       },
     })),
-    community: post.communities,
+    community: post.communities
+      ? { id: post.communities.id, name: post.communities.name, slug: post.communities.slug }
+      : null,
     isOwner: post.users.id === currentUserId,
     activity: post.activities
       ? {
           id: post.activities.id,
           title: post.activities.title,
+          startsAt: post.activities.start_time,
+          locationText: post.activities.location_text,
+          imageUrl: post.activities.image_url ?? null,
+          viewerStatus: post.activities.creator_id === currentUserId
+            ? "hosting" as const
+            : viewerHasJoinedActivity ? "joined" as const : null,
+          eventStatus: derivedActivityStatus,
         }
       : null,
   } as const;

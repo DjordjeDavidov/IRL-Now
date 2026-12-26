@@ -494,6 +494,7 @@ test('community Upcoming count shares the authorized preview filter and includes
   for (const name of ['chat-read-state','direct-messages','message-interaction-schema']) emptyModules[`@/server/${name}`] = {};
   const queries = load('server/queries.ts', {
     ...emptyModules, '@/lib/user-projections': projections, '@/server/content-access': access,
+    '@/server/home-filters': homeFilters, '@/lib/home-feed': homeFeed,
     '@/lib/prisma-generated': { community_visibility: { PUBLIC: 'PUBLIC' } },
     '@/lib/prisma': { prisma: {
       communities: { findUnique: async ({ include }) => {
@@ -973,3 +974,94 @@ test("theme preference is limited to light, dark and system", () => {
   }
 });
 
+
+const homeFeed = load("lib/home-feed.ts");
+const homeAccess = load("server/content-access.ts");
+const homeFilters = load("server/home-filters.ts", { "@/server/content-access": homeAccess });
+
+test("Home Following adds the outgoing follow condition inside the post privacy policy", () => {
+  const viewer = "synthetic-viewer";
+  const extra = homeFilters.followingFeedFilter(viewer, homeFeed.parseHomeFeedTab("following"));
+  const where = homeAccess.visiblePostWhere(viewer, extra);
+  assert.equal(where.AND[0].users.is.follows_follows_following_idTousers.some.follower_id, viewer);
+  assert.equal(where.users.is.status, "ACTIVE");
+  assert.equal(where.users.is.blocks_blocks_blocked_idTousers.none.blocker_id, viewer);
+  assert.equal(where.users.is.blocks_blocks_blocker_idTousers.none.blocked_id, viewer);
+  assert.equal(where.AND[1].OR[1].communities.is.OR[0].visibility, "PUBLIC");
+  assert.equal(where.AND[2].OR[1].activities.is.AND.length, 2);
+  assert.deepEqual(Object.keys(homeFilters.followingFeedFilter(viewer, homeFeed.parseHomeFeedTab("invalid"))), []);
+});
+
+test("Home nearby uses the authorized future activity predicate and the viewer's city", () => {
+  const now = new Date("2026-12-26T12:30:00Z");
+  const viewer = "synthetic-viewer";
+  assert.equal(homeFilters.homeNearbyWhere(viewer, " ", "Serbia", now), null);
+  const nearby = homeFilters.homeNearbyWhere(viewer, " Belgrade ", "Serbia", now);
+  const allowed = homeAccess.upcomingActivityWhere(viewer, now);
+  for (const key of Object.keys(allowed)) {
+    assert.equal(JSON.stringify(nearby[key]), JSON.stringify(allowed[key]));
+  }
+  assert.equal(nearby.city.equals, "Belgrade");
+  assert.equal(nearby.city.mode, "insensitive");
+  assert.equal(nearby.creator_id.not, viewer);
+  assert.equal(nearby.activity_participants.none.user_id, viewer);
+  assert.equal(nearby.OR[1].country.equals, "Serbia");
+});
+
+test("Home plans use hosting and confirmed participation with the same authorization rules", () => {
+  const viewer = "synthetic-viewer";
+  const now = new Date("2026-12-26T12:30:00Z");
+  const plans = homeFilters.homePlansWhere(viewer, now);
+  const { OR, ...eligibility } = plans;
+  assert.equal(OR[0].creator_id, viewer);
+  assert.equal(OR[1].activity_participants.some.user_id, viewer);
+  assert.equal(JSON.stringify(eligibility), JSON.stringify(homeAccess.upcomingActivityWhere(viewer, now)));
+});
+
+test("Home activity dates bucket local today and tomorrow through a daylight saving transition", () => {
+  const now = new Date("2026-03-28T22:30:00Z");
+  const today = new Date("2026-03-28T22:45:00Z");
+  const tomorrow = new Date("2026-03-29T14:00:00Z");
+  const later = new Date("2026-03-30T14:00:00Z");
+  assert.deepEqual([today, tomorrow, later].map(start => homeFeed.homeActivityPriority(start, now)), [0, 1, 2]);
+  assert.equal(homeFeed.formatHomeActivityTime(tomorrow, now), "Tomorrow · 16:00");
+});
+
+test("Home match colors change at 70 and 85 percent", () => {
+  assert.deepEqual([0, 69, 70, 84, 85, 100].map(homeFeed.homeMatchTone), [
+    "low", "low", "medium", "medium", "high", "high",
+  ]);
+});
+
+test("Home plan previews project the viewer's actual participation and omit private fields", () => {
+  const { mapPostRecordToPost } = load("lib/post-mappers.ts");
+  const record = {
+    id: "post",
+    post_type: "ACTIVITY_POST",
+    content: "Synthetic post",
+    location_text: "Synthetic location",
+    created_at: new Date(),
+    users: { id: "host", username: "synthetic", profiles: null, ...privateFields },
+    activities: {
+      ...privateFields, id: "plan", creator_id: "host", title: "Plan", status: "OPEN",
+      start_time: new Date(Date.now() + 3600_000),
+      activity_participants: [{ user_id: "host" }, { user_id: "attendee" }],
+      _count: { activity_participants: 2 },
+    },
+    communities: { id: "community", name: "Synthetic community", slug: "synthetic", ...privateFields },
+    post_likes: [], post_saves: [], post_comments: [], poll_options: [], poll_votes: [],
+  };
+  const host = mapPostRecordToPost(record, "host");
+  const attendee = mapPostRecordToPost(record, "attendee");
+  const visitor = mapPostRecordToPost(record, "visitor");
+  assert.equal(host.activity.viewerStatus, "hosting");
+  assert.equal(attendee.activity.viewerStatus, "joined");
+  assert.equal(visitor.activity.viewerStatus, null);
+  assert.equal(attendee.activityPost.goingCount, 2);
+  assert.equal(attendee.locationText, "Synthetic location");
+  for (const { activityPost, ...post } of [host, attendee, visitor]) {
+    const { status, ...plan } = activityPost;
+    assert.equal(status, "open");
+    assertSafe({ ...post, activityPost: plan });
+  }
+});

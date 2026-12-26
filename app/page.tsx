@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { brandIcons, LandingHeader } from "@/components/landing/brand";
+import { LandingHeader } from "@/components/landing/brand";
 import { landingCategories, categoryImage } from "@/components/landing/categories";
 import { LandingExtension, LandingFooter } from "@/components/landing/landing-extension";
 import { ProductShowcase } from "@/components/landing/product-showcase";
@@ -12,7 +12,6 @@ import { getCurrentUser } from "@/server/auth";
 export const metadata: Metadata = {
   title: "IRL Now | No plans? Not anymore.",
   description: "Find your people. Make something happen.",
-  icons: brandIcons,
 };
 
 export const viewport: Viewport = { viewportFit: "cover" };

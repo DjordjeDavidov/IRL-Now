@@ -8,7 +8,11 @@ export const metadata: Metadata = {
   title: "SyncUp",
   description: "Find your people. Not just profiles.",
   icons: {
-    icon: "/favicon.png",
+    icon: [
+      { url: "/brand/favicon.ico", sizes: "any" },
+      { url: "/brand/favicon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/brand/app-icon.png",
   },
 };
 

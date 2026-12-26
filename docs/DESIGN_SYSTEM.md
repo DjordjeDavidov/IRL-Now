@@ -73,7 +73,7 @@ These navigation destinations are target design semantics, not instructions to r
 - Favicon 01 is provisional and needs alignment with the newer mark. App Icon 01 is archived and must not be automatically reused; the log records why it was rejected.
 - Retain the original asset links and history in the Design Logbook. Assets have not been added to this repository by IRL-012. Current `public/SyncUpLogo.png`, `public/favicon.png` and `public/hero-social.png` remain legacy assets.
 - Before release, resolve the source's outstanding brand-distinctiveness review. This is an open release item, not a reason to block all design work.
-- Home/Feed and Create remain concepts in the Design Logbook. The subsequent Electric Iris registration board is approved for Login and Register. Onboarding is the next design scope.
+- The later approved Home Feed V2 board governs Home and responsive navigation. The Electric Iris registration board governs Login and Register. Onboarding redesign remains temporarily deferred.
 - A confirmed screen needs desktop/mobile, theme variants, token references, important states and interactions. Follow the source's most recent confirmed decisions over older images.
 
 ## IRL-102 public web foundation
@@ -83,6 +83,8 @@ The approved Landing V2 board governs `/`. Desktop places the copy beside the la
 `components/landing/landing.module.css` scopes semantic light/dark colors, Inter, spacing, radii, shadows and interaction states to the public surfaces. Inter is self-hosted with its SIL Open Font License in `public/brand/fonts/`. The public pages follow the current theme preference. The mobile hero uses white text on an iris gradient in both themes. Keyboard focus, reduced motion and minimum button heights apply across the public pages.
 
 `public/brand/` contains the supplied Wordmark 01 PNG, Favicon 01 SVG/ICO and App Icon 05 iOS PNG. The mobile and dark wordmarks use the original PNG as a mask. `public/landing/` contains optimized WebP activity photos and fictional portraits plus `map.svg`, an illustrative vector street map. All preview cards are rendered separately over the map with HTML and CSS. Photos and mock participation counts are illustrative.
+
+All web pages inherit the theme-adaptive IRL Now SVG favicon, its ICO fallback and the Apple touch icon from `app/layout.tsx`.
 
 ## IRL-102 landing follow-up
 
@@ -99,6 +101,16 @@ Present compatibility as interest and activity overlap. The hero shows a group o
 The approved Electric Iris registration board governs both entry pages. At 1088 px and up, `AuthShell` splits the screen between the form and the illustrated map with fictional activity and compatibility cards. From 601 to 1087 px, a compact route-and-wordmark banner sits above the form. At 600 px and below, Back and the wordmark lead into a single scrollable column. The components reuse the existing public map, brand assets, Inter and light/dark tokens. The illustration is separately rendered decorative content.
 
 `AuthForm` provides accessible labels, password-manager autocomplete, visible focus, password reveal, pending and field error states. The same shell wraps confirmation, recovery, reset and legacy account linking. Standard controls use public brand colors; the provider controls use the official Google mark and typeface and Apple light/dark artwork. See [Authentication setup](AUTH_SETUP.md) for provider activation and legal-link requirements. [Login and Register review captures](review/irl-103-104/).
+
+## Sprint 2.1 Home Feed V2 and application navigation
+
+Home inherits the Electric Iris neutral surfaces, Inter, and the existing wordmark from `components/landing/landing.module.css`. The light and dark layouts use the same responsive hierarchy. Photos and actual shared interests supply context. Open plan and profile cards through their existing detail routes.
+
+- At 1080 px and up, Home uses a sticky icon rail, a center feed, and a right column ordered Your plans, People to meet, and Communities for you.
+- Below 1080 px, the wordmark and Inbox sit in the header. The next confirmed plan moves above the activity strip. The primary icons move to bottom navigation with safe-area padding. Profile opens the account drawer and the drawer includes the existing theme selector and notifications.
+- Below 640 px, the upcoming activity strip shows a partial next result and scrolls horizontally. Missing media uses a neutral activity category icon or initials. Match percentages use green at 85%, Iris from 70% through 84%, and neutral text below 70%. They represent compatibility for shared interests and activities.
+- Use `components/application-navigation/application-navigation.tsx` inside a surface that provides the shared theme tokens. It handles named icons, active links and unread counts, and accepts the existing composer and logout action. The Home page uses the compact variant of the existing post card. The navigation and compact feed have keyboard focus states and 44 px primary targets.
+- Each module has a loading, empty and error state. Keep the small-screen recommendation paths in Discover (People) and Communities. [Home Feed V2 screenshots](review/irl-home-v2/) use synthetic data in the actual authenticated interface.
 
 ## Legacy authenticated implementation
 

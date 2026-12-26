@@ -9,6 +9,7 @@ import { PostComment } from "@/lib/post-types";
 import { formatDistanceToNow } from "@/lib/utils";
 
 type Props = {
+  compactClassName?: string;
   postId: string;
   commentsCount: number;
   comments: PostComment[];
@@ -48,7 +49,7 @@ function CommentAvatar({ name, avatarUrl }: { name: string; avatarUrl: string | 
   );
 }
 
-export function PostCommentsModal({ postId, commentsCount, comments, action }: Props) {
+export function PostCommentsModal({ postId, commentsCount, comments, action, compactClassName }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [state, formAction] = useActionState(action, initialInteractionState);
   const formRef = useRef<HTMLFormElement>(null);
@@ -83,13 +84,15 @@ export function PostCommentsModal({ postId, commentsCount, comments, action }: P
   return (
     <>
       <button
-        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/6 bg-white/[0.03] px-4 py-3 text-sm font-medium text-slate-400 transition-all duration-200 hover:border-indigo-400/20 hover:bg-indigo-400/8 hover:text-indigo-200"
+        aria-label={`Comments, ${commentsCount}`}
+        title="Comments"
+        className={compactClassName ?? "flex w-full items-center justify-center gap-2 rounded-2xl border border-white/6 bg-white/[0.03] px-4 py-3 text-sm font-medium text-slate-400 transition-all duration-200 hover:border-indigo-400/20 hover:bg-indigo-400/8 hover:text-indigo-200"}
         onClick={() => setIsOpen(true)}
         type="button"
       >
         <MessageCircle className="h-4 w-4" />
-        <span>Comment</span>
-        {commentsCount > 0 ? <span className="text-xs text-slate-500">{commentsCount}</span> : null}
+        {compactClassName ? <span>{commentsCount}</span> : <span>Comment</span>}
+        {!compactClassName && commentsCount > 0 ? <span className="text-xs text-slate-500">{commentsCount}</span> : null}
       </button>
 
       {isOpen ? (

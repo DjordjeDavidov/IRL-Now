@@ -1,4 +1,5 @@
 "use client";
+import { CityFields } from "@/components/location/location-picker";
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -16,6 +17,8 @@ type Props = {
       bio: string | null;
       avatar_url: string | null;
       cover_url: string | null;
+      city: string | null;
+      country: string | null;
     } | null;
   };
 };
@@ -207,6 +210,10 @@ export function EditProfileForm({ action, user }: Props) {
         </div>
       </div>
 
+      <div className="mt-5 max-w-md">
+        <CityFields prefix="profile" initialCity={user.profile?.city} initialCountry={user.profile?.country}
+          className="w-full rounded-2xl border border-[var(--border)] px-4 py-3" error={state.errors?.city?.[0]} />
+      </div>
       {state.message ? (
         <div className="mt-5 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {state.message}

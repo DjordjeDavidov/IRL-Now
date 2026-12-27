@@ -1,19 +1,28 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { CalendarDays, Check, Flag, ImagePlus, MapPin, Users } from "lucide-react";
 import { useActionState, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { formatPlanDate, planCoverError, planDateTime, planSteps, validatePlanForm, type PlanFormErrors, type PlanFormState, type PlanFormValues } from "@/lib/plans";
 import type { CreateCommunity } from "@/lib/create-content";
 import type { DraftStatus } from "@/components/create/draft-guard";
+import { cityForVenue, type Coordinates, type MapVenue } from "@/lib/discover";
+import { LocationAttribution, LocationPicker } from "@/components/location/location-picker";
+import type { LocationSuggestion } from "@/lib/location";
 import { PlanCover } from "./plan-media";
 import styles from "./plans.module.css";
+
+const PublicLocationPicker = dynamic(() => import("@/components/explore/public-location-picker"), {
+  ssr: false, loading: () => <p role="status">Loading venue map…</p>,
+});
 
 export type PlanFormProps = {
   action: (state: PlanFormState, form: FormData) => Promise<PlanFormState>;
   initial: PlanFormValues;
   categories: { id: string; name: string; slug: string }[];
   communities: { id: string; name: string }[];
+  pinAvailable?: boolean;
   edit?: { imageUrl: string | null; count: number; visibility: string; canUpload: boolean };
   back: string;
   communityContext?: CreateCommunity | null;
@@ -35,13 +44,16 @@ function Field({ label, field, error, children }: {
   );
 }
 
-export function PlanForm({ action, initial, categories, communities, edit, back, communityContext, wizardStep, onStepChange, onStatusChange, onExit }: PlanFormProps) {
+export function PlanForm({ action, initial, categories, communities, pinAvailable, edit, back, communityContext, wizardStep, onStepChange, onStatusChange, onExit }: PlanFormProps) {
   const [values, setValues] = useState(initial);
   const [localStep, setLocalStep] = useState(0);
   const step = wizardStep ?? localStep;
   const setStep = onStepChange ?? setLocalStep;
   const [localErrors, setLocalErrors] = useState<PlanFormErrors>({});
   const [image, setImage] = useState<{ file: File; url: string } | null>(null);
+  const [showMap, setShowMap] = useState(false);
+  const [venueChoice, setVenueChoice] = useState<LocationSuggestion | null>(null);
+  const [countryCode, setCountryCode] = useState(cityForVenue(initial.city, initial.country) ? "rs" : "");
   const confirm = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const stepHeading = useRef<HTMLHeadingElement>(null);
@@ -55,10 +67,12 @@ export function PlanForm({ action, initial, categories, communities, edit, back,
   const start = planDateTime(values.day, values.time);
   const before = planDateTime(initial.day, initial.time);
   const dateChanges = values.day !== initial.day || values.time !== initial.time;
-  const venueChanges = values.venue !== initial.venue || values.city !== initial.city || values.country !== initial.country;
+  const venueChanges = values.venue !== initial.venue || values.city !== initial.city || values.country !== initial.country
+    || values.publicPin !== initial.publicPin || Boolean(values.shareProviderPoint);
   const capacityChanges = values.capacity !== initial.capacity;
   const materialChange = dateChanges || venueChanges || capacityChanges;
   const coverAllowed = edit ? edit.canUpload : values.audience === "public" && communityContext?.visibility !== "PRIVATE";
+  const mapCity = pinAvailable && coverAllowed ? cityForVenue(values.city, values.country) : undefined;
   const imageUrl = coverAllowed ? image?.url || edit?.imageUrl : edit?.imageUrl;
   const visibility = edit?.visibility ?? (values.audience === "community"
     ? community?.name || "Private community"
@@ -66,7 +80,7 @@ export function PlanForm({ action, initial, categories, communities, edit, back,
 
   const [state, submit, pending] = useActionState(async (previous: PlanFormState) => {
     const payload = new FormData();
-    for (const [key, value] of Object.entries(values)) payload.set(key, value);
+    for (const [key, value] of Object.entries(values)) if (value !== undefined) payload.set(key, value);
     if (image && coverAllowed) payload.set("image", image.file);
     try {
       return await action(previous, payload);
@@ -92,8 +106,22 @@ export function PlanForm({ action, initial, categories, communities, edit, back,
   const feedback = attempted === draftVersion ? state : undefined;
   const errors = { ...feedback?.errors, ...localErrors };
   function update<K extends keyof PlanFormValues>(key: K, value: PlanFormValues[K]) {
-    setValues((previous) => ({ ...previous, [key]: value }));
+    const resetPin = key === "venue" || key === "city" || key === "country" || (key === "audience" && value !== "public");
+    if (resetPin) setVenueChoice(null);
+    setValues((previous) => ({
+      ...previous, [key]: value,
+      ...(resetPin && { publicPin: "", shareProviderPoint: "" }),
+      ...(key === "venue" && { venueReceipt: "" }),
+      ...(key === "city" && { cityReceipt: "", country: "", venueReceipt: "" }),
+    }));
     setLocalErrors((previous) => ({ ...previous, [key]: undefined }));
+  }
+
+  function pickPoint(point: Coordinates, venue?: MapVenue) {
+    setVenueChoice(null);
+    setValues((previous) => ({ ...previous, venue: venue?.name ?? previous.venue,
+      ...(venue && { venueReceipt: "" }),
+      shareProviderPoint: "", publicPin: `${point.longitude.toFixed(6)},${point.latitude.toFixed(6)}` }));
   }
 
   function editable(key: keyof PlanFormValues) {
@@ -187,16 +215,47 @@ export function PlanForm({ action, initial, categories, communities, edit, back,
       </div>
       <p className={styles.muted}>Times are shown in Belgrade time.</p>
       <Field label="Venue or meeting point" field="venue" error={errors.venue}>
-        <input {...editable("venue")} onChange={(event) => update("venue", event.target.value)} maxLength={255} placeholder="Venue name or address" />
+        <LocationPicker id="venue" mode="place" value={values.venue} city={values.city} countryCode={countryCode}
+          placeholder="Search venues or enter a meeting point" invalid={Boolean(errors.venue)}
+          onChange={(value) => update("venue", value)} onSelect={(item) => {
+            setVenueChoice(item);
+            setCountryCode(item.countryCode);
+            setValues((previous) => ({ ...previous, venue: item.address, city: item.city, country: item.country,
+              cityReceipt: item.receipt ?? "", venueReceipt: item.receipt ?? "", publicPin: "", shareProviderPoint: "" }));
+            setLocalErrors({});
+          }} />
       </Field>
       <div className={styles.inputPair}>
         <Field label="City" field="city" error={errors.city}>
-          <input {...editable("city")} onChange={(event) => update("city", event.target.value)} maxLength={100} autoComplete="address-level2" />
+          <LocationPicker id="city" mode="city" value={values.city} placeholder="Search cities" invalid={Boolean(errors.city)}
+            onChange={(value) => { setCountryCode(""); update("city", value); }}
+            onSelect={(item) => {
+              setCountryCode(item.countryCode);
+              setVenueChoice(null);
+              setValues((previous) => ({ ...previous, city: item.city, country: item.country, cityReceipt: item.receipt ?? "",
+                publicPin: "", venueReceipt: "", shareProviderPoint: "" }));
+              setLocalErrors({});
+            }} />
         </Field>
-        <Field label="Country (optional)" field="country" error={errors.country}>
-          <input {...editable("country")} onChange={(event) => update("country", event.target.value)} maxLength={100} autoComplete="country-name" />
-        </Field>
+        {values.country && <div className={styles.locationPreview}><span><strong>Country</strong><br />{values.country}</span></div>}
       </div>
+      {venueChoice?.source === "geoapify" && <LocationAttribution credit={venueChoice.credit} />}
+      {pinAvailable && coverAllowed && venueChoice?.point && <label className={styles.factsLine}>
+        <input type="checkbox" style={{ width: "auto" }} checked={values.shareProviderPoint === "yes"} onChange={(event) => {
+          setValues((previous) => ({ ...previous, shareProviderPoint: event.target.checked ? "yes" : "", publicPin: "" }));
+        }} /> Share this public meeting point on Discover
+      </label>}
+      {errors.publicPin && <p className={styles.fieldError} role="alert">{errors.publicPin}</p>}
+      {mapCity && <div className={styles.field}>
+        <p className={styles.muted}>Optional public map pin. Choose a public venue or meeting place.</p>
+        <div className={styles.uploadActions}>
+          <button type="button" className={styles.secondary} aria-expanded={showMap} onClick={() => setShowMap(!showMap)}>{showMap ? "Hide venue map" : "Choose map location"}</button>
+          {values.publicPin && <button type="button" className={styles.textButton} onClick={() => update("publicPin", "")}>Remove map pin</button>}
+        </div>
+        {values.publicPin && <p className={styles.muted}>Public meeting point selected.</p>}
+        {showMap && <PublicLocationPicker key={mapCity.id} city={mapCity} pin={values.publicPin ?? ""}
+          onPick={pickPoint} onVenue={(venue) => pickPoint(venue.point, venue)} />}
+      </div>}
     </>
   );
 
@@ -248,6 +307,7 @@ export function PlanForm({ action, initial, categories, communities, edit, back,
       <MapPin aria-hidden="true" />
       <div><strong>{values.venue || "Venue preview"}</strong>
         <p className={styles.muted}>{[values.city, values.country].filter(Boolean).join(", ") || "Add a city and meeting point."}</p>
+        {(values.publicPin || values.shareProviderPoint) && <p className={styles.muted}>Public map pin selected</p>}
       </div>
     </div>
   );
@@ -296,7 +356,7 @@ export function PlanForm({ action, initial, categories, communities, edit, back,
           <div className={styles.panel}>
             <h2 tabIndex={-1} ref={stepHeading}>Review plan</h2>
             <div className={styles.reviewRow}><div><strong>Basics</strong><p>{values.title} · {category?.name}</p></div><button type="button" className={styles.textButton} onClick={() => setStep(0)}>Edit basics</button></div>
-            <div className={styles.reviewRow}><div><strong>When & where</strong><p className={styles.factsLine}><CalendarDays aria-hidden="true" />{start && formatPlanDate(start)}</p><p className={styles.factsLine}><MapPin aria-hidden="true" />{values.venue} · {values.city}</p></div><button type="button" className={styles.textButton} onClick={() => setStep(1)}>Edit time and place</button></div>
+            <div className={styles.reviewRow}><div><strong>When & where</strong><p className={styles.factsLine}><CalendarDays aria-hidden="true" />{start && formatPlanDate(start)}</p><p className={styles.factsLine}><MapPin aria-hidden="true" />{values.venue} · {values.city}</p>{values.publicPin && <p className={styles.muted}>Public map pin selected</p>}</div><button type="button" className={styles.textButton} onClick={() => setStep(1)}>Edit time and place</button></div>
             <div className={styles.reviewRow}><div><strong>People</strong><p>{values.capacity} spots including the host · {visibility}</p></div><button type="button" className={styles.textButton} onClick={() => setStep(2)}>Edit people</button></div>
           </div>
           <aside>{preview}</aside>

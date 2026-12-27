@@ -76,7 +76,7 @@ function createCommunityCategoryKey(category: string | null | undefined, customC
   return value ? value.trim().toLowerCase() : null;
 }
 
-function toMatchableUser(input: {
+export function toMatchableUser(input: {
   id: string;
   profiles?: {
     bio?: string | null;

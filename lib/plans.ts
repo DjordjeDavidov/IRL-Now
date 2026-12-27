@@ -72,6 +72,10 @@ const location = z.object({
   venue: z.string().trim().min(1, "Enter a venue or meeting point.").max(255),
   city: z.string().trim().min(1, "Enter a city.").max(100),
   country: z.string().trim().max(100),
+  publicPin: z.string().max(80).optional(),
+  cityReceipt: z.string().max(4096).optional(),
+  venueReceipt: z.string().max(4096).optional(),
+  shareProviderPoint: z.enum(["", "yes"]).optional(),
 });
 const people = z.object({
   capacity: z.string().trim().regex(/^[1-9]\d{0,3}$/, "Enter a capacity from 1 to 9,999."),

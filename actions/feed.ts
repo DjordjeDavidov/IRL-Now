@@ -1,4 +1,5 @@
 "use server";
+import { verifiedLocation } from "@/server/location-service";
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
@@ -12,6 +13,7 @@ import { getImageUploadError } from "@/lib/image-upload";
 import { invite_visibility } from "@/lib/prisma-generated";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { activityWithHost, managePlan, revalidatePlanSurfaces } from "@/server/plan-mutations";
+import { invalidateDiscoverMap } from "@/server/discover-map-invalidation";
 import { changeActivityParticipation } from "@/server/activity-participation";
 import { activityIdPattern } from "@/server/plan-queries";
 import { visiblePostWhere } from "@/server/content-access";
@@ -88,6 +90,11 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
   }
 
   const legacyPlan = parsed.data.postType === "invite_post" || parsed.data.postType === "activity_post";
+  const receipt = getTextValue("locationReceipt");
+  const sharedLocation = receipt ? verifiedLocation(receipt, currentUser.id, "place") : null;
+  if (receipt && sharedLocation?.address !== parsed.data.locationText) {
+    return { message: "Choose the location again, or enter it manually.", errors: { locationText: ["The selected location expired or changed."] } };
+  }
   const inviteVisibility = parsed.data.postType !== "activity_post" && parsed.data.inviteVisibility === "followers_friends"
     ? invite_visibility.FOLLOWERS_FRIENDS
     : invite_visibility.PUBLIC;
@@ -182,6 +189,7 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
             title: parsed.data.title ?? "Untitled activity",
             description: parsed.data.content ?? "",
             location_text: parsed.data.locationText,
+            ...(sharedLocation && { city: sharedLocation.city, country: sharedLocation.country }),
             start_time: startsAt,
             max_participants: parsed.data.maxParticipants,
             image_path: imagePayload?.path,
@@ -240,7 +248,7 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
       },
     });
 
-    if (activityId) revalidatePlanSurfaces(activityId);
+    if (activityId) await revalidatePlanSurfaces(activityId);
     else refreshPostSurfaces();
 
     if (targetCommunity?.slug) {
@@ -345,7 +353,7 @@ export async function toggleSaveAction(formData: FormData) {
     });
   }
 
-  if (post.activity_id) revalidatePlanSurfaces(post.activity_id);
+  if (post.activity_id) await revalidatePlanSurfaces(post.activity_id);
   else refreshPostSurfaces();
 }
 
@@ -479,7 +487,7 @@ export async function joinActivityPostAction(
   const currentUser = await getCurrentUserOrRedirect();
   const activityId = String(formData.get("activityId"));
   const result = await changeActivityParticipation(currentUser.id, activityId, "join");
-  if (result.status === "success") revalidatePlanSurfaces(activityId);
+  if (result.status === "success") await revalidatePlanSurfaces(activityId);
   return result;
 }
 
@@ -490,7 +498,7 @@ export async function leaveActivityPostAction(
   const currentUser = await getCurrentUserOrRedirect();
   const activityId = String(formData.get("activityId"));
   const result = await changeActivityParticipation(currentUser.id, activityId, "leave");
-  if (result.status === "success") revalidatePlanSurfaces(activityId);
+  if (result.status === "success") await revalidatePlanSurfaces(activityId);
   return result;
 }
 
@@ -510,7 +518,7 @@ export async function cancelActivityPostAction(
   }
 
   const result = await managePlan(currentUser.id, post.activity_id, null);
-  if (result.status === "success") revalidatePlanSurfaces(post.activity_id);
+  if (result.status === "success") await revalidatePlanSurfaces(post.activity_id);
   return result;
 }
 
@@ -566,14 +574,19 @@ export async function updateActivityPostAction(
   if (title.length > 140 || content.length > 2000 || locationText.length > 255) {
     return { status: "error", message: "The plan details are too long." };
   }
+  const receipt = String(formData.get("locationReceipt") || "");
+  const location = receipt ? verifiedLocation(receipt, currentUser.id, "place") : null;
+  if (receipt && location?.address !== locationText) return { status: "error", message: "Choose the location again, or enter it manually." };
   const result = await managePlan(currentUser.id, post.activity_id, {
     title, description: content, location_text: locationText || null, start_time: startsAt,
+    ...(location && { city: location.city, country: location.country }),
   });
-  if (result.status === "success") revalidatePlanSurfaces(post.activity_id);
+  if (result.status === "success") await revalidatePlanSurfaces(post.activity_id);
   return result;
 }
 
 export async function logoutAction() {
   await destroySession();
+  await invalidateDiscoverMap();
   redirect("/");
 }

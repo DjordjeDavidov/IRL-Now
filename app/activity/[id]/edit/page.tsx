@@ -5,6 +5,8 @@ import { PlanShell } from "@/components/plans/plan-shell";
 import { planLocalTime, planState, planVisibilityLabel } from "@/lib/plans";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { getPlan, getPlanOptions } from "@/server/plan-queries";
+import { hasPublicPlanLocations } from "@/server/activity-map-config";
+import { prisma } from "@/lib/prisma";
 
 export const metadata = { title: "Edit plan | IRL Now" };
 
@@ -17,12 +19,15 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
   const state = planState(activity.status, activity.start_time, count, activity.max_participants, new Date());
   if (state === "cancelled" || state === "ended") redirect(back);
 
-  const options = await getPlanOptions(viewer.id);
+  const [options, pinAvailable] = await Promise.all([getPlanOptions(viewer.id), hasPublicPlanLocations()]);
   const community = activity.communities?.visibility === "PRIVATE";
+  const pin = pinAvailable && activity.invite_visibility === "PUBLIC" && !community
+    ? await prisma.activity_public_locations.findUnique({ where: { activity_id: id }, select: { longitude: true, latitude: true } })
+    : null;
 
   return (
     <PlanShell viewer={viewer}>
-      <EditPlanWorkspace action={editPlanAction.bind(null, id)} back={back} {...options}
+      <EditPlanWorkspace action={editPlanAction.bind(null, id)} back={back} pinAvailable={pinAvailable} {...options}
         edit={{
           imageUrl: activity.image_url, count, visibility: planVisibilityLabel(activity.invite_visibility, activity.communities),
           canUpload: activity.invite_visibility === "PUBLIC" && !community,
@@ -34,6 +39,7 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
           capacity: activity.max_participants?.toString() ?? "",
           audience: community ? "community" : activity.invite_visibility === "FOLLOWERS_FRIENDS" ? "followers" : "public",
           communityId: community ? activity.communities?.id ?? "" : "",
+          publicPin: pin ? `${pin.longitude},${pin.latitude}` : "",
         }}
       />
     </PlanShell>

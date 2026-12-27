@@ -13,6 +13,7 @@ import { formatDistanceToNow } from "@/lib/utils";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { activityIdPattern } from "@/server/plan-queries";
 import { getVisiblePost } from "@/server/queries";
+import { LocationActions } from "@/components/location/location-actions";
 
 export default async function PostDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const [viewer, { id }] = await Promise.all([getCurrentUserOrRedirect(), params]);
@@ -30,6 +31,11 @@ export default async function PostDetailPage({ params }: { params: Promise<{ id:
         saveAction={toggleSaveAction} commentAction={createCommentAction} voteAction={voteOnPollAction}
         joinAction={joinActivityPostAction} cancelAction={cancelActivityPostAction} deleteAction={deleteOwnPostAction}
         updateAction={updateActivityPostAction} />
+      {record.location_text && !record.activity_id && <section className={styles.panel} aria-label="Post location">
+        <h2>{record.location_text}</h2>
+        <LocationActions address={record.location_text} credit="" external={record.invite_visibility === "PUBLIC"
+          && record.communities?.visibility !== "PRIVATE" && record.users.profiles?.profile_visibility === "PUBLIC"} />
+      </section>}
     </div>
   </PlanShell>;
 }

@@ -96,6 +96,8 @@ export function toEditProfileUser(user: AccountUser) {
       bio: user.profile.bio,
       avatar_url: user.profile.avatar_url,
       cover_url: user.profile.cover_url,
+      city: user.profile.city,
+      country: user.profile.country,
     } : null,
   };
 }

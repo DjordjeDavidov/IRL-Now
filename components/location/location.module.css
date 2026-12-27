@@ -1,0 +1,15 @@
+.picker { position: relative; width: 100%; min-width: 0; }
+.picker > input { width: 100%; }
+.dropdown { position: absolute; inset: calc(100% + .3rem) 0 auto; z-index: 12; border: 1px solid var(--irl-outline, var(--border)); background: var(--irl-surface, var(--background)); color: var(--irl-ink, var(--text-primary)); border-radius: .8rem; box-shadow: 0 8px 22px #0002; }
+.options { max-height: 15rem; overflow: auto; overscroll-behavior: contain; }
+.options li { display: grid; gap: .18rem; min-height: 44px; padding: .48rem .65rem; cursor: pointer; overflow-wrap: anywhere; }
+.options li:hover, .options li[aria-selected="true"] { background: var(--irl-primary-subtle, light-dark(#ece9ff, #2a2547)); }
+.options small, .credit, .status { font-size: .76rem; color: var(--irl-muted, light-dark(#60606d, #b2b1be)); }
+.status, .credit { display: block; padding: .4rem .6rem; }
+.fallback { min-height: 44px; padding-inline: .6rem; color: var(--irl-primary, var(--primary)); text-decoration: underline; cursor: pointer; }
+.credit a { text-decoration: underline; }
+.cityFields { display: grid; gap: .35rem; min-width: 0; font-size: .9rem; }
+.error { color: var(--irl-error, var(--danger)); }
+.actions { display: flex; flex-wrap: wrap; gap: .4rem .8rem; font-size: .84rem; }
+.actions a, .actions button, .actions summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--irl-primary, var(--primary)); cursor: pointer; text-decoration: underline; }
+.actions details > div { display: flex; gap: .75rem; flex-wrap: wrap; }

@@ -7,8 +7,12 @@ import type { InteractionState } from "@/lib/interaction-state";
 import { planCapacityStatus } from "@/lib/plans";
 import { activityIdPattern, hostPlanWhere } from "@/server/plan-queries";
 import { inLockedActivity } from "@/server/activity-participation";
+import { hasPublicLocationDetails, hasPublicPlanLocations } from "@/server/activity-map-config";
+import type { Coordinates } from "@/lib/discover";
+import type { PublicLocationDetails } from "@/lib/location";
+import { invalidateDiscoverMap } from "@/server/discover-map-invalidation";
 
-type ActivityData = Omit<Prisma.activitiesUncheckedCreateInput, "activity_participants">;
+type ActivityData = Omit<Prisma.activitiesUncheckedCreateInput, "activity_participants" | "activity_public_locations">;
 
 export function activityWithHost(data: ActivityData) {
   return {
@@ -18,10 +22,11 @@ export function activityWithHost(data: ActivityData) {
   };
 }
 
-export function publishPlan(data: ActivityData) {
+export function publishPlan(data: ActivityData, publicPin?: Coordinates | null, details?: PublicLocationDetails) {
   return prisma.activities.create({
     data: {
       ...activityWithHost(data),
+      ...(publicPin && { activity_public_locations: { create: { ...publicPin, ...(details && { location_details: details }) } } }),
       posts: {
         create: {
           author_id: data.creator_id,
@@ -52,6 +57,8 @@ export type PlanChanges = {
   country?: string | null;
   max_participants?: number | null;
   image?: { url: string; path: string };
+  publicPin?: Coordinates | null;
+  locationDetails?: PublicLocationDetails;
 };
 
 const unavailable = { status: "error", message: "This plan is unavailable for management." } as const;
@@ -68,6 +75,9 @@ export async function managePlan(viewerId: string, id: string, changes: PlanChan
           start_time: true,
           max_participants: true,
           invite_visibility: true,
+          location_text: true,
+          city: true,
+          country: true,
           communities: { select: { visibility: true } },
           _count: { select: { activity_participants: true } },
         },
@@ -85,8 +95,8 @@ export async function managePlan(viewerId: string, id: string, changes: PlanChan
         return { status: "error", message: "Choose a start time in the future." };
       }
 
-      const { image, ...fields } = changes;
-      if (image && (plan.invite_visibility !== "PUBLIC" || plan.communities?.visibility === "PRIVATE")) return unavailable;
+      const { image, publicPin, locationDetails, ...fields } = changes;
+      if ((image || publicPin) && (plan.invite_visibility !== "PUBLIC" || plan.communities?.visibility === "PRIVATE")) return unavailable;
 
       const capacity = fields.max_participants === undefined ? plan.max_participants : fields.max_participants;
       const count = plan._count.activity_participants;
@@ -99,6 +109,17 @@ export async function managePlan(viewerId: string, id: string, changes: PlanChan
         where: { id },
         data: { ...fields, ...cover, status: planCapacityStatus(capacity, count) },
       });
+      if (publicPin) {
+        const details = locationDetails ?? { source: "manual", verification: "host-confirmed" };
+        const pin = { ...publicPin, ...(await hasPublicLocationDetails(tx) && { location_details: details }) };
+        await tx.activity_public_locations.upsert({
+          where: { activity_id: id }, create: { activity_id: id, ...pin }, update: pin, select: { activity_id: true },
+        });
+      } else if ((publicPin === null || fields.location_text !== plan.location_text
+        || (fields.city !== undefined && fields.city !== plan.city) || (fields.country !== undefined && fields.country !== plan.country))
+        && await hasPublicPlanLocations(tx)) {
+        await tx.activity_public_locations.deleteMany({ where: { activity_id: id } });
+      }
       await tx.posts.updateMany({
         where: { activity_id: id, author_id: viewerId, post_type: { in: ["ACTIVITY_POST", "INVITE_POST"] } },
         data: {
@@ -117,7 +138,8 @@ export async function managePlan(viewerId: string, id: string, changes: PlanChan
   }
 }
 
-export function revalidatePlanSurfaces(id: string) {
+export async function revalidatePlanSurfaces(id: string) {
+  await invalidateDiscoverMap();
   for (const path of ["/home", "/activity", "/my-plans", "/explore", "/profile"]) revalidatePath(path);
   revalidatePath(`/activity/${id}`);
   revalidatePath(`/activity/${id}/manage`);

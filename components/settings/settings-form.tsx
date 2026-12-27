@@ -1,4 +1,5 @@
 "use client";
+import { CityFields } from "@/components/location/location-picker";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
@@ -351,34 +352,8 @@ export function SettingsForm({ action, user, languages, interests, vibeTags, act
           </div>
 
           <div className="grid gap-5 xl:grid-cols-[minmax(0,18rem)_minmax(0,18rem)]">
-            <div>
-              <label className="mb-2 block text-sm font-medium text-slate-200" htmlFor="city">
-                City
-              </label>
-              <input
-                className={inputClassName()}
-                defaultValue={user.profile?.city ?? ""}
-                id="city"
-                name="city"
-                placeholder="City"
-                type="text"
-              />
-              {renderFieldError("city")}
-            </div>
-            <div>
-              <label className="mb-2 block text-sm font-medium text-slate-200" htmlFor="country">
-                Country
-              </label>
-              <input
-                className={inputClassName()}
-                defaultValue={user.profile?.country ?? ""}
-                id="country"
-                name="country"
-                placeholder="Country"
-                type="text"
-              />
-              {renderFieldError("country")}
-            </div>
+            <CityFields prefix="settings" initialCity={user.profile?.city} initialCountry={user.profile?.country}
+              className={inputClassName()} error={state.errors?.city?.[0]} />
           </div>
         </div>
       </FormCard>

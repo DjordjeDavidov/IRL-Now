@@ -1,4 +1,6 @@
 "use client";
+import { LocationAttribution, LocationPicker } from "@/components/location/location-picker";
+import type { LocationSuggestion } from "@/lib/location";
 
 import { CalendarDays, Link2, MapPin, Plus, Trash2 } from "lucide-react";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
@@ -44,6 +46,7 @@ export function CreatePostCard({ type, action, author, community, plans, onStatu
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [location, setLocation] = useState("");
+  const [locationChoice, setLocationChoice] = useState<LocationSuggestion | null>(null);
   const [time, setTime] = useState("");
   const [activityId, setActivityId] = useState("");
   const [options, setOptions] = useState([{ id: 1, text: "" }, { id: 2, text: "" }]);
@@ -76,6 +79,7 @@ export function CreatePostCard({ type, action, author, community, plans, onStatu
       for (const option of options) form.append("pollOptions", option.text);
     } else {
       form.set("locationText", location);
+      if (locationChoice?.receipt) form.set("locationReceipt", locationChoice.receipt);
       form.set("contentTime", time);
     }
     if (photo) form.set("image", photo.file);
@@ -148,7 +152,10 @@ export function CreatePostCard({ type, action, author, community, plans, onStatu
       </Field>
       <div className={styles.optionalRows}>
         {type !== "poll" && <OptionalRow icon={<MapPin aria-hidden="true" />} label="Location" value={location} error={error("locationText")}>
-          <input aria-label="Location" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Enter a place or venue" maxLength={255} />
+          <LocationPicker label="Location" mode="place" value={location} placeholder="Search for a place or enter one manually"
+            onChange={(value) => { setLocation(value); setLocationChoice(null); }}
+            onSelect={(item) => { setLocation(item.address); setLocationChoice(item); }} />
+          {locationChoice?.source === "geoapify" && <LocationAttribution credit={locationChoice.credit} />}
         </OptionalRow>}
         <OptionalRow icon={<CalendarDays aria-hidden="true" />} label={type === "post" ? "Date" : type === "alert" ? "Date & time" : "Voting deadline"}
           value={time.replace("T", " · ")} error={error(type === "poll" ? "pollDeadline" : "contentTime")}>

@@ -32,6 +32,8 @@ export type AiSearchResult =
       avatarUrl: string | null;
       username: string;
       name: string;
+      city: string | null;
+      country: string | null;
       matchScore: number;
       bio: string;
       sharedInterests: string[];
@@ -45,6 +47,9 @@ export type AiSearchResult =
       href: string;
       imageUrl: string | null;
       name: string;
+      slug: string;
+      city: string | null;
+      country: string | null;
       category: string;
       memberCount: number;
       description: string;
@@ -59,6 +64,15 @@ export type AiSearchResult =
       title: string;
       location: string;
       date: string;
+      startsAt: string;
+      city: string | null;
+      country: string | null;
+      venue: string | null;
+      category: string;
+      categorySlug: string | null;
+      capacity: number | null;
+      full: boolean;
+      participation?: "Hosting" | "Going";
       participantCount: number;
       description: string;
     };
@@ -247,8 +261,8 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
         ...visibleActivityWhere(userId),
         invite_visibility: invite_visibility.PUBLIC,
         users: { is: { ...availableUserWhere(userId), profiles: { is: { profile_visibility: "PUBLIC" } } } },
-        status: activity_status.OPEN,
-        start_time: { gte: now },
+        status: { in: [activity_status.OPEN, "FULL"] },
+        start_time: { gt: now },
         OR: [
           { community_id: null },
           { communities: { is: publicCommunityWhere(userId) } },
@@ -257,6 +271,7 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
       include: {
         activity_categories: true,
         communities: true,
+        activity_participants: { where: { user_id: userId }, select: { activity_id: true }, take: 1 },
         _count: {
           select: {
             activity_participants: true,
@@ -307,7 +322,7 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     title: activity.title,
     category: activity.activity_categories?.name ?? "Activity",
     description: compactText(activity.description),
-    location: [activity.location_text, activity.city, activity.country].filter(Boolean).join(", "),
+    location: [activity.city, activity.country].filter(Boolean).join(", "),
     startsAt: activity.start_time.toISOString(),
     community: activity.communities?.visibility === community_visibility.PUBLIC ? activity.communities.name : null,
     participantCount: activity._count.activity_participants,
@@ -399,6 +414,8 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
         avatarUrl: user.profiles?.avatar_url ?? null,
         username: user.username,
         name: user.profiles?.full_name ?? user.username,
+        city: user.profiles?.city ?? null,
+        country: user.profiles?.country ?? null,
         matchScore: match.percentage,
         bio: user.profiles?.bio ?? "Open to meeting people with similar interests.",
         sharedInterests: sharedInterests.slice(0, 4),
@@ -421,6 +438,9 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
         href: `/communities/${community.slug}`,
         imageUrl: community.cover_url ?? null,
         name: community.name,
+        slug: community.slug,
+        city: community.city,
+        country: community.country,
         category: getCommunityCategoryLabel(community.category, community.custom_category) ?? "Community",
         memberCount: community._count.community_members,
         description: community.description ?? "Public community for shared interests and meetups.",
@@ -443,6 +463,16 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
       title: activity.title,
       location: [activity.location_text, activity.city, activity.country].filter(Boolean).join(", ") || "Open location",
       date: formatDate(activity.start_time),
+      startsAt: activity.start_time.toISOString(),
+      city: activity.city,
+      country: activity.country,
+      venue: activity.location_text,
+      category: activity.activity_categories?.name ?? "Plan",
+      categorySlug: activity.activity_categories?.slug ?? null,
+      capacity: activity.max_participants,
+      full: activity.status === "FULL" || (activity.max_participants !== null
+        && activity._count.activity_participants >= activity.max_participants),
+      participation: activity.creator_id === userId ? "Hosting" : activity.activity_participants.length ? "Going" : undefined,
       participantCount: activity._count.activity_participants,
       description: activity.description ?? "Public SyncUp activity.",
     }];

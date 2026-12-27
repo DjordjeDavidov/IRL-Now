@@ -25,7 +25,7 @@ export async function POST(request: Request) {
 
   try {
     const data = await runAiSearch(userId, parsed.data.query);
-    return NextResponse.json(data);
+    return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return NextResponse.json({ error: "AI Search is unavailable right now." }, { status: 500 });
   }

@@ -1,38 +1,32 @@
-import { toNavbarUser } from "@/lib/user-projections";
-import { logoutAction } from "@/actions/feed";
-import { ExploreGrid } from "@/components/explore/explore-grid";
-import { MobileNav } from "@/components/mobile-nav";
-import { Navbar } from "@/components/navbar";
+import { DiscoverWorkspace } from "@/components/explore/discover-workspace";
+import { PlanShell } from "@/components/plans/plan-shell";
+import { cityForVenue, readDiscoverFilters } from "@/lib/discover";
+import { mapCacheTtl } from "@/lib/discover-map-cache";
+import { prisma } from "@/lib/prisma";
+import { hasPublicPlanLocations } from "@/server/activity-map-config";
 import { getCurrentUserOrRedirect } from "@/server/auth";
-import { getExplorePageData } from "@/server/queries";
+import { getDiscoverList } from "@/server/discover";
 
-export default async function ExplorePage({
-  searchParams,
-}: {
-  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+export const metadata = { title: "Discover | IRL Now" };
+
+export default async function ExplorePage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const currentUser = await getCurrentUserOrRedirect();
-  const resolvedSearchParams = (await searchParams) ?? {};
-  const tab = typeof resolvedSearchParams.tab === "string" ? resolvedSearchParams.tab : undefined;
-  const theme = typeof resolvedSearchParams.theme === "string" ? resolvedSearchParams.theme : undefined;
-  const query = typeof resolvedSearchParams.q === "string" ? resolvedSearchParams.q : undefined;
-  const pageValue = typeof resolvedSearchParams.page === "string" ? Number.parseInt(resolvedSearchParams.page, 10) : 1;
-  const data = await getExplorePageData(currentUser.id, {
-    tab,
-    theme,
-    query,
-    page: Number.isFinite(pageValue) ? pageValue : 1,
-  });
+  const [viewer, params] = await Promise.all([getCurrentUserOrRedirect(), searchParams]);
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    if (typeof value === "string") query.set(name, value);
+  }
+  const filters = readDiscoverFilters(query);
+  const [categories, results, canPin] = await Promise.all([
+    prisma.activity_categories.findMany({ select: { name: true, slug: true }, orderBy: { name: "asc" } }),
+    filters.view === "list" ? getDiscoverList(viewer.id, filters) : null,
+    hasPublicPlanLocations(),
+  ]);
 
-  return (
-    <div className="app-shell">
-      <div className="mx-auto min-h-screen w-full max-w-7xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar logoutAction={logoutAction} user={toNavbarUser(currentUser)} />
-        <main className="py-8">
-          <ExploreGrid data={data} />
-        </main>
-        <MobileNav />
-      </div>
-    </div>
-  );
+  return <PlanShell viewer={viewer}>
+    <DiscoverWorkspace filters={filters} categories={categories} results={results} canPin={canPin}
+      viewerId={viewer.id} mapTtl={mapCacheTtl(process.env.IRL_DISCOVER_MAP_CACHE_SECONDS)}
+      defaultCity={cityForVenue(viewer.profile?.city, viewer.profile?.country)?.id} />
+  </PlanShell>;
 }

@@ -45,8 +45,8 @@ export const profileSchema = z.object({
     .max(30, "Username must be 30 characters or less.")
     .regex(/^[a-zA-Z0-9_]+$/, "Use letters, numbers, or underscores only."),
   bio: z.string().max(400, "Bio must be 400 characters or less.").optional(),
-  city: z.string().max(100, "City must be 100 characters or less.").optional(),
-  country: z.string().max(100, "Country must be 100 characters or less.").optional(),
+  city: z.string().trim().max(100, "City must be 100 characters or less.").optional(),
+  country: z.string().trim().max(100, "Country must be 100 characters or less.").optional(),
   social_mode: z.nativeEnum(social_mode),
 });
 

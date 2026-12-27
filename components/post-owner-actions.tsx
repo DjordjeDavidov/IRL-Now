@@ -1,4 +1,6 @@
 "use client";
+import { LocationAttribution, LocationPicker } from "@/components/location/location-picker";
+import type { LocationSuggestion } from "@/lib/location";
 
 import { useState } from "react";
 import { Edit3 } from "lucide-react";
@@ -50,6 +52,8 @@ export function PostOwnerActions({
   updateAction,
 }: Props) {
   const [isEditing, setIsEditing] = useState(false);
+  const [place, setPlace] = useState(locationText ?? "");
+  const [placeChoice, setPlaceChoice] = useState<LocationSuggestion | null>(null);
   const [deleteState, deleteFormAction] = useActionState(deleteAction, initialInteractionState);
   const [cancelState, cancelFormAction] = useActionState(cancelAction ?? (async () => initialInteractionState), initialInteractionState);
   const [updateState, updateFormAction] = useActionState(updateAction ?? (async () => initialInteractionState), initialInteractionState);
@@ -116,13 +120,17 @@ export function PostOwnerActions({
               name="startsAt"
               type="datetime-local"
             />
-            <input
+            <LocationPicker mode="place" label="Location"
               className="w-full rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3 text-sm text-slate-100 outline-none placeholder:text-slate-500"
-              defaultValue={locationText ?? ""}
+              value={place}
               name="locationText"
-              placeholder="Location"
+              placeholder="Search venues or enter a location"
+              onChange={(value) => { setPlace(value); setPlaceChoice(null); }}
+              onSelect={(item) => { setPlace(item.address); setPlaceChoice(item); }}
             />
           </div>
+          <input name="locationReceipt" type="hidden" value={placeChoice?.receipt ?? ""} />
+          {placeChoice?.source === "geoapify" && <LocationAttribution credit={placeChoice.credit} />}
           <div className="flex justify-end">
             <InlineSubmit
               className="inline-flex items-center gap-2 rounded-xl bg-[linear-gradient(135deg,#6366f1,#8b5cf6)] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_12px_30px_rgba(99,102,241,0.28)]"

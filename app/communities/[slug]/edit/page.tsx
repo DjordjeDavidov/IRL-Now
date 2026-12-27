@@ -58,6 +58,8 @@ export default async function EditCommunityPage({ params }: PageProps) {
               customCategory: community.custom_category ?? "",
               visibility: community.visibility,
               coverUrl: community.cover_url,
+              city: community.city,
+              country: community.country,
               iconUrl: community.icon_url,
             }}
             mode="edit"

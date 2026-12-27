@@ -8,6 +8,11 @@ import { FormState, fromZodError, profileSchema, settingsSchema } from "@/lib/va
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { uploadImage } from "@/server/storage";
 import { revalidatePath } from "next/cache";
+import { checkCityInput } from "@/server/location-service";
+
+function cityError() {
+  return { message: "Check your profile city.", errors: { city: ["Choose a city from the suggestions, or leave it empty."] } };
+}
 
 const socialModeLabels: Record<social_mode, string> = {
   JUST_CHAT: "Just chat",
@@ -48,6 +53,7 @@ export async function onboardingAction(_: FormState, formData: FormData): Promis
   if (!parsed.success) {
     return fromZodError(parsed.error);
   }
+  if (!checkCityInput(currentUser.id, parsed.data.city?.trim() ?? "", parsed.data.country?.trim() ?? "", formData.get("cityReceipt"), currentUser.profile)) return cityError();
 
   const languageIds = toStringArray(formData.getAll("language_ids"));
   const customLanguageNames = toStringArray(formData.getAll("language_ids_custom")).filter(Boolean);
@@ -237,6 +243,7 @@ export async function updateSettingsAction(_: FormState, formData: FormData): Pr
   if (!parsed.success) {
     return fromZodError(parsed.error);
   }
+  if (!checkCityInput(currentUser.id, parsed.data.city?.trim() ?? "", parsed.data.country?.trim() ?? "", formData.get("cityReceipt"), currentUser.profile)) return cityError();
 
   const languageIds = toStringArray(formData.getAll("language_ids"));
   const customLanguageNames = toStringArray(formData.getAll("language_ids_custom")).filter(Boolean);
@@ -451,6 +458,8 @@ const editProfileSchema = profileSchema.pick({
   full_name: true,
   username: true,
   bio: true,
+  city: true,
+  country: true,
 }).extend({
   social_mode: profileSchema.shape.social_mode.optional(),
 });
@@ -461,12 +470,15 @@ export async function editProfileAction(_: FormState, formData: FormData): Promi
     full_name: formData.get("full_name"),
     username: formData.get("username"),
     bio: formData.get("bio") || "",
+    city: formData.get("city") ?? currentUser.profile?.city ?? "",
+    country: formData.get("country") ?? currentUser.profile?.country ?? "",
     social_mode: currentUser.profile?.social_mode ?? social_mode.JUST_CHAT,
   });
 
   if (!parsed.success) {
     return fromZodError(parsed.error);
   }
+  if (!checkCityInput(currentUser.id, parsed.data.city?.trim() ?? "", parsed.data.country?.trim() ?? "", formData.get("cityReceipt"), currentUser.profile)) return cityError();
 
   const avatar = formData.get("avatar");
   const banner = formData.get("banner");
@@ -527,6 +539,8 @@ export async function editProfileAction(_: FormState, formData: FormData): Promi
           user_id: currentUser.id,
           full_name: parsed.data.full_name,
           bio: parsed.data.bio || null,
+          city: parsed.data.city || null,
+          country: parsed.data.country || null,
           social_mode: currentUser.profile?.social_mode ?? social_mode.JUST_CHAT,
           avatar_path: avatarPayload?.path,
           avatar_url: avatarPayload?.url,
@@ -536,6 +550,8 @@ export async function editProfileAction(_: FormState, formData: FormData): Promi
         update: {
           full_name: parsed.data.full_name,
           bio: parsed.data.bio || null,
+          city: parsed.data.city || null,
+          country: parsed.data.country || null,
           ...(avatarPayload
             ? {
                 avatar_path: avatarPayload.path,

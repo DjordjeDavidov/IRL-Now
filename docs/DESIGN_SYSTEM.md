@@ -129,6 +129,21 @@ Home inherits the Electric Iris neutral surfaces, Inter, and the existing wordma
 - The Plan form keeps the existing wizard and review. Alert and Poll use the same controls and typography. An in-app Back, Close, or type switch requests confirmation before discarding unsaved changes. In the Plan wizard, Back from a later step keeps the draft and returns to the preceding step.
 - Edit Plan exits to the corresponding Plan Details. My Plans links from both Home variants and Profile. Its Back link uses the known entry context and falls back to Home.
 
+## Sprint 3 Discover and Map
+
+- Discover uses the Home Feed V2 navigation and Electric Iris tokens with Inter, including the existing System, Light and Dark preferences. Search stays above a compact List/Map switch and city selector. The category row scrolls horizontally on narrow screens. Plans use two columns on desktop and one column below 1080 px. People and communities use full-width result rows. Interest matches use soft green at 85–100%, Electric Iris at 70–84%, and neutral gray below 70%.
+- The search button and Enter run keyword search. The sparkle button explicitly submits to the existing AI integration and shows a pending or error state. Dates and activity categories filter plans. AI results remain available when switching views during the current Discover visit.
+- MapLibre GL JS uses OpenFreeMap Liberty in Light and OpenFreeMap Fiord in Dark, with automatic System updates. Basemap configuration lives in `lib/basemap.ts`. Standard map controls preserve provider attribution. Venue pins use category cues and available cover photos. At lower zoom, numbered clusters expand into venues. Selecting a venue reveals its filtered plans and their confirmed capacity. Tablet and mobile place the panel below the map. The in-area list and Discover List provide keyboard-accessible alternatives.
+- Date filters use the selected city's local calendar. The map defaults to Today and Tomorrow. Its latest eligible start is strictly before midnight after the seventh local day. List defaults to any upcoming date. Moment density stays unavailable until venue-tagged public Moments and explicit map-sharing permission are implemented.
+- Create and Edit retain manual venue text. Public plans in a supported city can explicitly pin a public meeting point or reuse one from an upcoming eligible plan. Changing venue, city, country or audience clears the selected point. The geographic contract in `lib/discover.ts` separates coordinates, venue groups and view filters from the web map renderer. Coordinates are a plan's opt-in meeting point, with no personal GPS tracking or business ownership implied.
+
+## Sprint 3.6 Location pickers, directions and heat
+
+- Use the shared combobox for city-only selection or venue/address entry. Limit profile and community locations to the city and country. Preserve existing text, keep optional fields optional, and clear previous confirmation when the related fields change. Venue lookup can fall back to manual text. Plans can opt in to sharing a selected point or place a public pin in the existing map picker.
+- Suggestions show the location and formatted address, with Geoapify and source attribution. Keyboard users can move through suggestions with the arrow keys, select with Enter, and dismiss with Escape. Loading, provider failure, quota and empty states remain inline.
+- Authorized content details offer Copy address and appropriate external map and directions links. Public pins supply the destination coordinates. Restricted addresses stay inside the authorized app view unless the viewer copies them.
+- Activity Heat overlays the existing OpenFreeMap basemap and leaves venue markers and clusters interactive. The legend describes relative density of upcoming public plans. Each eligible plan adds one point, including multiple plans at a shared venue. Empty results show an explicit status. Public Moments density remains separate.
+
 ## Legacy authenticated implementation
 
 `app/globals.css` currently defines a legacy dark palette: primary `#4f46e5`, accent `#22c55e`, background `#0b1020`, surface `#12182b`, card `#172036`, border `#26314f`, primary text `#f8fafc`, secondary text `#94a3b8`, danger `#ef4444`. It also uses glass panels, glows, gradients and particles that differ from the approved direction.

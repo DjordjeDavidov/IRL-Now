@@ -1,4 +1,6 @@
 "use server";
+import { readCityForm } from "@/server/location-service";
+import { invalidateDiscoverMap } from "@/server/discover-map-invalidation";
 
 import { Prisma, community_visibility } from "@/lib/prisma-generated";
 import { revalidatePath } from "next/cache";
@@ -58,11 +60,12 @@ function getBooleanValue(formData: FormData, key: string) {
   return getTextValue(formData, key) === "true";
 }
 
-function refreshCommunitySurfaces(args: {
+async function refreshCommunitySurfaces(args: {
   username: string;
   slug?: string | null;
   communityId?: string | null;
 }) {
+  await invalidateDiscoverMap();
   revalidatePath("/home");
   revalidatePath("/communities");
   revalidatePath("/profile");
@@ -174,6 +177,8 @@ async function buildCommunityPayload(args: {
 
 export async function createCommunityAction(_: FormState, formData: FormData): Promise<FormState> {
   const currentUser = await getCurrentUserOrRedirect();
+  const location = readCityForm(formData, currentUser.id);
+  if (!location) return { message: "Check the community city.", errors: { city: ["Choose a city from the suggestions, or leave it empty."] } };
   const payload = await buildCommunityPayload({
     currentUserId: currentUser.id,
     formData,
@@ -214,6 +219,7 @@ export async function createCommunityAction(_: FormState, formData: FormData): P
       const createdCommunity = await tx.communities.create({
         data: {
           owner_id: currentUser.id,
+          ...location,
           name: payload.parsed.name,
           slug,
           description: payload.parsed.description,
@@ -239,7 +245,7 @@ export async function createCommunityAction(_: FormState, formData: FormData): P
       return createdCommunity;
     });
 
-    refreshCommunitySurfaces({
+    await refreshCommunitySurfaces({
       username: currentUser.username,
       slug: community.slug,
       communityId: community.id,
@@ -297,6 +303,8 @@ export async function updateCommunityAction(
       id: true,
       slug: true,
       owner_id: true,
+      city: true,
+      country: true,
     },
   });
 
@@ -306,6 +314,8 @@ export async function updateCommunityAction(
       success: false,
     };
   }
+  const location = readCityForm(formData, currentUser.id, existingCommunity);
+  if (!location) return { message: "Check the community city.", errors: { city: ["Choose a city from the suggestions, or leave it empty."] } };
 
   const payload = await buildCommunityPayload({
     currentUserId: currentUser.id,
@@ -358,6 +368,7 @@ export async function updateCommunityAction(
       where: { id: communityId },
       data: {
         name: payload.parsed.name,
+        ...location,
         slug,
         description: payload.parsed.description,
         category: payload.parsed.category,
@@ -372,7 +383,7 @@ export async function updateCommunityAction(
       },
     });
 
-    refreshCommunitySurfaces({
+    await refreshCommunitySurfaces({
       username: currentUser.username,
       slug: community.slug,
       communityId: community.id,
@@ -427,7 +438,7 @@ export async function joinCommunityAction(communityId: string): Promise<{ succes
       },
     });
 
-    refreshCommunitySurfaces({
+    await refreshCommunitySurfaces({
       username: currentUser.username,
       slug: community.slug,
       communityId,
@@ -483,7 +494,7 @@ export async function leaveCommunityAction(communityId: string): Promise<{ succe
       },
     });
 
-    refreshCommunitySurfaces({
+    await refreshCommunitySurfaces({
       username: currentUser.username,
       slug: membership.communities.slug,
       communityId,
@@ -563,7 +574,7 @@ export async function updateCommunityMemberRoleAction(args: {
     },
   });
 
-  refreshCommunitySurfaces({
+  await refreshCommunitySurfaces({
     username: currentUser.username,
     slug: community.slug,
     communityId: args.communityId,
@@ -630,7 +641,7 @@ export async function removeCommunityMemberAction(args: {
     },
   });
 
-  refreshCommunitySurfaces({
+  await refreshCommunitySurfaces({
     username: currentUser.username,
     slug: community.slug,
     communityId: args.communityId,

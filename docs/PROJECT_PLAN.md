@@ -1,6 +1,6 @@
 # IRL Now project plan
 
-Last updated **2026-12-26** for Sprint 2, iteration 2.5 (Unified Creation and Navigation Refinement). Current delivery steering supersedes the affected Revision 7 gates.
+Last updated **2026-12-27** for Sprint 3.6, Shared Location Services, Navigation & Activity Heat. Current delivery steering supersedes the affected Revision 7 gates.
 
 ## Sources and reconciliation
 
@@ -86,6 +86,28 @@ The photo-first Post composer supports optional location, date and an eligible h
 
 See [Progress](PROGRESS.md) and the [Unified Create captures](review/sprint-2-create/) for review evidence. **Sprint 3 — Discover & Map** is the next development phase. Onboarding redesign remains deferred.
 
+## Sprint 3, iterations 3.1–3.5
+
+| Iteration | Implementation and remaining gate |
+| --- | --- |
+| 3.1 Discover redesign | Implemented locally / In review. Discover uses the Home navigation and real Plans, People and Communities cards with confirmed counts and existing match scores. |
+| 3.2 Unified search and filters | Implemented locally / In review. One field runs keyword search on submit and the existing Gemini workflow on explicit sparkle activation. View, keyword, city, category and date filters use the URL. AI results stay in the current Discover visit. |
+| 3.3 Interactive activity map | Implemented locally / In review. MapLibre GL JS renders OpenFreeMap. The first map cities are Belgrade, Novi Sad and Niš. List keeps an all-locations option. |
+| 3.4 Venue markers and activity previews | Implemented locally / In review. The map clusters distinct venues, groups nearby pins for the same venue, and displays only eligible plans. Create and Edit support an explicitly shared public map point, manual venue text, and reuse of a location from an upcoming public plan. |
+| 3.5 Time, category and privacy | Implemented locally / In review. The map defaults to Today and Tomorrow and caps dates at seven local calendar days. Cancelled and started plans leave the map. Full plans remain visible. Activities without a pin or with a later date appear through authorized List results. |
+
+The additive `activity_public_locations` migration was validated on loopback and applied to the authorized hosted development database after a verified backup. Existing plans have no guessed location. Map pins require explicit public venue selection. The Moments heat layer requires the Sprint 8 sharing model. IRL-003 AI reliability, business profiles, friend tagging and onboarding redesign remain deferred. See [Progress](PROGRESS.md) for validation. **Sprint 4 — Communities 2.0** is next after this review.
+
+### Sprint 3.6 — Shared Location Services, Navigation & Activity Heat
+
+Implemented locally / In review. Shared city and venue autocomplete uses the existing form fields and server-side Geoapify configuration. Confirmed, publicly shared plan destinations reuse the map pin table and optional additive location metadata. Location details can link to navigation providers. Discover's Activity Heat represents filtered upcoming public plans with one contribution per plan. Moments heat remains in Sprint 8.
+
+Both migrations are applied on hosted development, and nine synthetic plans and invites are available there for map review. International city selection is supported in List and relevant forms. Geographic Discover coverage remains Belgrade, Novi Sad and Niš for this iteration. The next phase is **Sprint 4 — Communities 2.0**.
+
+### Discover Map performance hotfix before Sprint 5
+
+Implemented locally / In review. Discover reuses a complete city response for the same query and filters and requests only missing geographic cells when the existing server cap is reached. MapLibre retains its canvas and application sources during camera movements and data refresh. The authenticated activity endpoint remains uncached by browsers and intermediaries. The tab's bounded cache expires after 45 seconds by default and invalidates on relevant local mutations. The measured browser sequence fell from seven activity requests to one over the same nine gestures. See [Progress](PROGRESS.md) for the validation and rollout limits.
+
 ## Revision 7 delivery sequence
 
 | Sprint | Goal and gate |
@@ -94,7 +116,7 @@ See [Progress](PROGRESS.md) and the [Unified Create captures](review/sprint-2-cr
 | 1 | Public Landing V2 (IRL-102), staged Supabase Auth integration (IRL-103) and shared authentication redesign (IRL-104), with onboarding redesign temporarily deferred. |
 | 1B | Review the IRL-001/002 implementation and outstanding database/browser acceptance. IRL-003 reliability is deferred to later QA. |
 | 2 | Home Feed V2, activity lifecycle and Unified Create. Iterations 2.1–2.5 are implemented locally. Review the browser evidence for plan participation, protected photos, the four content types and navigation. |
-| 3 | Discover and map. Unify list/map filters and search, with a map event horizon of at most seven days and today/tomorrow prioritized. |
+| 3 | Discover and map, implemented locally / In review. Hosted development migration and map fixture verification passed. Review the browser evidence before acceptance. |
 | 4 | Communities 2.0. My Communities, Upcoming, recommendations, membership and visibility. |
 | 5 | Profiles, connections and business foundation. Verify existing follow semantics and establish business ownership and official events. |
 | 6 | Communication and notifications. Inbox, chat authorization, unread states and recoverable sending. |

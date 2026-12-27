@@ -2,7 +2,7 @@ import { CalendarDays, MapPin } from "lucide-react";
 import { formatPlanDate } from "@/lib/plans";
 import styles from "./plans.module.css";
 
-function categoryPhoto(category?: string | null) {
+export function categoryPhoto(category?: string | null) {
   if (!category) return null;
   if (/kart|rac(?:e|ing)|motor/i.test(category)) return "/landing/karting.webp";
   if (/basketball|sport|fitness/i.test(category)) return "/landing/basketball.webp";

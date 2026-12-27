@@ -444,8 +444,13 @@ function matchesWhere(row, where) {
     if ('is' in expected) return matchesWhere(actual, expected.is);
     if ('some' in expected) return actual.some(value => matchesWhere(value, expected.some));
     if ('none' in expected) return !actual.some(value => matchesWhere(value, expected.none));
-    if ('in' in expected) return expected.in.includes(actual);
-    if ('gte' in expected) return actual >= expected.gte;
+    if ('in' in expected) return expected.mode === 'insensitive'
+      ? expected.in.some(value => value.toLowerCase() === actual?.toLowerCase()) : expected.in.includes(actual);
+    if ('gte' in expected || 'gt' in expected || 'lte' in expected || 'lt' in expected) return (
+      (expected.gte === undefined || actual >= expected.gte)
+      && (expected.gt === undefined || actual > expected.gt)
+      && (expected.lte === undefined || actual <= expected.lte)
+      && (expected.lt === undefined || actual < expected.lt));
     if ('not' in expected) return actual !== expected.not;
     throw new Error(`Unsupported filter for ${key}`);
   });
@@ -608,7 +613,7 @@ test('AI search sends public candidates without viewer context or raw post previ
     id: viewer, profiles: { profile_visibility: 'PRIVATE', bio: 'viewer-private-marker', city: 'viewer-city-marker' },
     user_interests: [{ interest_id: 'private', interests: { name: 'viewer-interest-marker' } }],
   };
-  const candidates = [activityFixture({ title: 'Public plan' }), activityFixture({ title: 'restricted-plan-marker', invite_visibility: 'FOLLOWERS_FRIENDS' })];
+  const candidates = [activityFixture({ title: 'Public plan', location_text: 'exact-free-form-location-marker' }), activityFixture({ title: 'restricted-plan-marker', invite_visibility: 'FOLLOWERS_FRIENDS' })];
   const query = load('lib/ai/services/ai-search.ts', {
     process: { env: { GEMINI_API_KEY: 'synthetic-provider-key' } },
     'zod': { z: require('zod').z },
@@ -631,7 +636,7 @@ test('AI search sends public candidates without viewer context or raw post previ
   });
   await query.runAiSearch(viewer, 'Any upcoming plans?');
   assert.match(prompt, /Public plan/);
-  assert.doesNotMatch(prompt, /viewer-private-marker|viewer-city-marker|viewer-interest-marker|restricted-plan-marker|recentPublicPosts/);
+  assert.doesNotMatch(prompt, /viewer-private-marker|viewer-city-marker|viewer-interest-marker|restricted-plan-marker|recentPublicPosts|exact-free-form-location-marker/);
 });
 
 test('AI search API returns a generic error when its provider fails', async () => {
@@ -1135,7 +1140,7 @@ function planMutationFixture(overrides = {}) {
   const activity = {
     id: "dfa4e56a-84c4-4557-813d-fa24e73402d3",
     creator_id: "host", status: "OPEN", start_time: new Date("2099-01-01"),
-    max_participants: 8, _count: { activity_participants: 4 },
+    max_participants: 8, location_text: null, city: null, country: null, _count: { activity_participants: 4 },
     ...overrides,
   };
   const tx = {
@@ -1152,11 +1157,17 @@ function planMutationFixture(overrides = {}) {
       assert.equal(where.author_id, activity.creator_id);
       writes.push(data);
     } },
+    activity_public_locations: {
+      upsert: async ({ create }) => writes.push(create),
+      deleteMany: async ({ where }) => writes.push({ removePin: where.activity_id }),
+    },
   };
   const actions = load("server/plan-mutations.ts", {
     "@/lib/prisma": { prisma: { activities: { create: async (query) => { writes.push(query.data); return { id: activity.id }; } } } },
     "@/lib/plans": planRules,
     "@/server/plan-queries": planReads,
+    "@/server/activity-map-config": { hasPublicPlanLocations: async () => true, hasPublicLocationDetails: async () => true },
+    "@/server/discover-map-invalidation": { invalidateDiscoverMap: async () => {} },
     "@/server/activity-participation": { inLockedActivity: async (id, run) => {
       assert.equal(id, activity.id);
       return await run(tx);
@@ -1175,6 +1186,103 @@ test("publication creates the organizer row and announcement in one nested write
   assert.equal(writes[0].posts.create.author_id, "host");
 });
 
+const discoverRules = load("lib/discover.ts");
+
+test("Discover uses Belgrade calendar days, including DST and a strict seven-day cutoff", () => {
+  const now = new Date("2026-03-28T22:20:00Z");
+  const zone = "Europe/Belgrade";
+  const window = time => discoverRules.discoverDayWindow(now, zone, time);
+  assert.equal(window("today").end.toISOString(), "2026-03-28T23:00:00.000Z");
+  assert.equal(window("tomorrow").start.toISOString(), "2026-03-28T23:00:00.000Z");
+  assert.equal(window("tomorrow").end.toISOString(), "2026-03-29T22:00:00.000Z");
+  assert.equal(window("two").start.toISOString(), now.toISOString());
+  assert.equal(window("two").end.toISOString(), "2026-03-29T22:00:00.000Z");
+  assert.equal(window("seven").end.toISOString(), "2026-04-03T22:00:00.000Z");
+});
+
+test("Discover preserves shared URL filters and bounds coordinates within the selected city", () => {
+  const filters = discoverRules.readDiscoverFilters(new URLSearchParams("tab=plans&q=photo&city=belgrade&category=outdoors&time=today"));
+  const back = discoverRules.discoverHref({ ...filters, view: "map" });
+  assert.equal(back, "/explore?view=map&tab=events&q=photo&city=belgrade&category=outdoors&time=today");
+  const bounds = discoverRules.discoverCities[0].bounds;
+  assert.equal(discoverRules.parseViewport("NaN,44,21,45", bounds), null);
+  assert.equal(discoverRules.parseViewport("19,44,20,45", bounds), null);
+  assert.deepEqual(JSON.stringify(discoverRules.parseViewport("18,41,22,48", bounds)), JSON.stringify(bounds));
+  for (const value of ["0,0", "Infinity,44.8", "20.4,", "20.4,44.8,99"]) {
+    assert.ok(discoverRules.parsePublicPin(value, "Public square", "Beograd", "", true).error);
+  }
+  assert.ok(discoverRules.parsePublicPin("20.45,44.81", "Public square", "Belgrade", "", false).error);
+  assert.ok(discoverRules.parsePublicPin("20.45,44.81", "Public square", "Belgrade", "United States", true).error);
+  assert.equal(discoverRules.parsePublicPin("20.45,44.81", "Public square", "Beograd", "Serbia", true).point.latitude, 44.81);
+});
+
+test("Map queries accept eligible full plans but exclude restricted, past, cancelled and seven-day-boundary plans", () => {
+  const { discoverPlanWhere } = load("server/discover.ts", {
+    "@/lib/discover": discoverRules, "@/lib/community-categories": {}, "@/lib/plans": planRules,
+    "@/lib/prisma": {}, "@/lib/user-match": {}, "@/server/content-access": access, "@/server/queries": {},
+  });
+  const now = new Date("2026-12-26T10:00:00Z");
+  const filters = discoverRules.readDiscoverFilters(new URLSearchParams("time=seven&city=belgrade"));
+  const window = discoverRules.discoverDayWindow(now, "Europe/Belgrade", "seven");
+  const map = discoverPlanWhere(viewer, filters, now, true);
+  const future = { city: "Beograd", location_text: "Public square", start_time: new Date("2026-12-27T12:00:00Z") };
+  assert.equal(matchesWhere(activityFixture({ ...future, status: "FULL" }), map), true);
+  for (const overrides of [
+    { status: "CANCELLED" }, { status: "COMPLETED" }, { start_time: now }, { start_time: window.end },
+    { invite_visibility: "FOLLOWERS_FRIENDS", users: activeUser({ follows_follows_follower_idTousers: [{ following_id: viewer }] }) },
+    { community_id: "private", communities: { users: activeUser(), owner_id: viewer, visibility: "PRIVATE", community_members: [] } },
+    { users: activeUser({ status: "SUSPENDED" }) },
+    { users: activeUser({ blocks_blocks_blocker_idTousers: [{ blocked_id: viewer }] }) },
+  ]) assert.equal(matchesWhere(activityFixture({ ...future, ...overrides }), map), false);
+  const list = discoverPlanWhere(viewer, { ...filters, time: "" }, now);
+  assert.equal(matchesWhere(activityFixture({ ...future, start_time: window.end, location_text: null }), list), true);
+});
+
+test("Map groups nearby pins for the same venue and preserves its different plans", () => {
+  const row = (id, venue, longitude) => ({ id, venue, point: { longitude, latitude: 44.81 } });
+  const grouped = discoverRules.groupMapVenues([
+    row("1", "Public Square", 20.45), row("2", " public  square ", 20.4502),
+    row("3", "Public Square", 20.48), row("4", "Museum", 20.4501), row("5", null, 20.45),
+  ]);
+  assert.equal(grouped.length, 3);
+  assert.equal(grouped[0].plans.map(({ id }) => id).join(","), "1,2");
+});
+
+test("Map endpoint authenticates before querying and hides database details", async () => {
+  let queries = 0;
+  const route = userId => load("app/api/discover/map/route.ts", {
+    "next/server": { NextResponse: { json: (body, opts) => ({ body, ...opts }) } },
+    "@/lib/discover": discoverRules, "@/lib/session": { getSessionUserId: async () => userId },
+    "@/server/activity-map-config": { hasPublicPlanLocations: async () => true },
+    "@/server/discover": { getDiscoverMap: async () => { queries++; throw new Error("synthetic DB credential marker"); } },
+  });
+  assert.equal((await route(null).GET({ url: "http://localhost/" })).status, 401);
+  assert.equal((await route(viewer).GET({ url: "http://localhost/?bounds=broken" })).status, 400);
+  assert.equal(queries, 0);
+  const failure = await route(viewer).GET({ url: "http://localhost/?bounds=20,44,21,45" });
+  assert.equal(failure.status, 503);
+  assert.equal(failure.headers["Cache-Control"], "private, no-store");
+  assert.doesNotMatch(JSON.stringify(failure), /credential marker/);
+});
+
+test("Creating a pin is atomic with publication and only a public host can edit it", async () => {
+  const pin = { latitude: 44.812, longitude: 20.456 };
+  const plan = { creator_id: "host", title: "Pinned plan", start_time: new Date("2099-01-01"), max_participants: 8 };
+  const changes = { title: plan.title, description: "", location_text: "Public square", start_time: plan.start_time, publicPin: pin };
+  const { actions, activity, writes } = planMutationFixture({ invite_visibility: "PUBLIC" });
+  await actions.publishPlan(plan, pin);
+  assert.deepEqual({ ...writes[0].activity_public_locations.create }, pin);
+  assert.equal((await actions.managePlan("guest", activity.id, changes)).status, "error");
+  assert.equal(writes.length, 1);
+  assert.equal((await actions.managePlan("host", activity.id, changes)).status, "success");
+  assert.ok(writes.some(write => write.latitude === pin.latitude && write.activity_id === activity.id));
+  assert.equal((await actions.managePlan("host", activity.id, { ...changes, publicPin: null })).status, "success");
+  assert.ok(writes.some(write => write.removePin === activity.id));
+  const restricted = planMutationFixture({ invite_visibility: "FOLLOWERS_FRIENDS" });
+  assert.equal((await restricted.actions.managePlan("host", restricted.activity.id, changes)).status, "error");
+  assert.equal(restricted.writes.length, 0);
+});
+
 test("host writes enforce ownership and the confirmed capacity floor under the activity lock", async () => {
   const { activity, actions, writes } = planMutationFixture();
   const changes = { title: "Fixture", description: "", start_time: new Date("2099-01-02"), location_text: "New venue" };
@@ -1184,8 +1292,10 @@ test("host writes enforce ownership and the confirmed capacity floor under the a
   assert.equal(writes.length, 0);
   assert.equal((await actions.managePlan("host", activity.id, { ...changes, max_participants: 4 })).status, "success");
   assert.equal(writes[0].status, "FULL");
-  assert.equal(writes[1].max_participants, 4);
-  assert.equal(writes[1].location_text, "New venue");
+  const announcement = writes.find(write => write.starts_at);
+  assert.equal(announcement.max_participants, 4);
+  assert.equal(announcement.location_text, "New venue");
+  assert.ok(writes.some(write => write.removePin === activity.id));
 });
 
 test("host cancellation preserves history and historical plans reject editing", async () => {
@@ -1293,4 +1403,195 @@ test("private photo uploads refuse public buckets and use a private same-origin 
   assert.equal(uploaded.options.upsert, false);
   assert.equal(await readPrivatePostPhoto(id, "../avatar.jpg"), null);
   assert.equal((await readPrivatePostPhoto(id, uploaded.path)).contentType, "image/webp");
+});
+
+const locationRules = load("lib/location.ts", { "@/lib/discover": discoverRules });
+function locationService(env = {}, fetch = undefined) {
+  return load("server/location-service.ts", {
+    "@/lib/discover": discoverRules, "@/lib/location": locationRules,
+    "node:crypto": require("node:crypto"), process: { env }, fetch,
+  });
+}
+const fixtureAddress = {
+  result_type: "amenity", name: "Public Library", formatted: "Public Library, Belgrade, Serbia",
+  city: "Београд", country: "Serbia", country_code: "rs", lat: 44.812, lon: 20.456,
+  place_id: "synthetic-provider-id", datasource: { attribution: "© OpenStreetMap contributors" },
+};
+
+test("location provider projects city-level suggestions without precise personal points", () => {
+  const service = locationService();
+  const city = service.projectGeoapifyResult({ ...fixtureAddress, result_type: "city" }, "city");
+  assert.equal(city.city, "Belgrade");
+  assert.equal(city.point, undefined);
+  assert.equal(service.projectGeoapifyResult(fixtureAddress, "city"), null);
+  assert.equal(service.projectGeoapifyResult({ ...fixtureAddress, lon: 999 }, "place"), null);
+  const venue = service.projectGeoapifyResult(fixtureAddress, "place");
+  assert.equal(venue.address, fixtureAddress.formatted);
+  assert.equal(venue.point.latitude, 44.812);
+  const street = service.projectGeoapifyResult({ ...fixtureAddress, result_type: "street" }, "place");
+  assert.equal(street.point, undefined);
+});
+
+test("Geoapify adapter protects the key, supports Cyrillic and binds selected venues to the authenticated viewer", async () => {
+  let request;
+  const service = locationService({ LOCATION_SELECTION_SECRET: "11".repeat(32), GEOAPIFY_API_KEY: "synthetic-provider-key" },
+    async (url, options) => { request = { url, options }; return Response.json({ results: [fixtureAddress] }); });
+  const signal = AbortSignal.timeout(500);
+  const result = await service.suggestLocations("host", { mode: "place", query: "Библиотека", city: "Belgrade", countryCode: "rs" }, signal);
+  assert.equal(request.url.pathname, "/v1/geocode/autocomplete");
+  assert.equal(request.url.searchParams.get("text"), "Библиотека");
+  assert.match(request.url.searchParams.get("bias"), /countrycode:rs/);
+  assert.equal(request.options.cache, "no-store");
+  assert.doesNotMatch(JSON.stringify(result), /synthetic-provider-key/);
+  const receipt = result.suggestions[0].receipt;
+  assert.equal(service.verifiedLocation(receipt, "host", "place").providerId, "synthetic-provider-id");
+  assert.equal(service.verifiedLocation(receipt, "guest", "place"), null);
+  assert.equal(service.verifiedLocation(receipt, "host", "city"), null);
+  assert.equal(service.verifiedLocation(receipt + "x", "host", "place"), null);
+  const { resolvePlanLocation } = load("server/plan-location.ts", { "@/lib/discover": discoverRules, "./location-service": service });
+  const values = { city: "Belgrade", country: "Serbia", venue: fixtureAddress.formatted, venueReceipt: receipt, shareProviderPoint: "yes" };
+  assert.equal(resolvePlanLocation("host", values, true).details.source, "geoapify");
+  assert.ok(resolvePlanLocation("host", { ...values, venue: "Changed address" }, true).error);
+  assert.ok(resolvePlanLocation("host", values, false).error);
+  assert.equal(resolvePlanLocation("host", { ...values, shareProviderPoint: "" }, true).point, null);
+  await service.suggestLocations("host", { mode: "place", query: "Public Library, Belgrade", exact: true }, signal);
+  assert.equal(request.url.pathname, "/v1/geocode/search");
+});
+
+test("location suggestion quota, failure and missing key yield local city fallback without upstream diagnostics", async () => {
+  const input = { mode: "city", query: "Бео" };
+  const signal = AbortSignal.timeout(500);
+  const absent = await locationService().suggestLocations(viewer, input, signal);
+  assert.equal(absent.issue, "unavailable");
+  assert.equal(absent.suggestions[0].city, "Belgrade");
+  const environment = { LOCATION_SELECTION_SECRET: "ce".repeat(32), GEOAPIFY_API_KEY: "synthetic" };
+  let count = 0;
+  const limited = locationService(environment, async () => { count++; return new Response(null, { status: 429 }); });
+  assert.equal((await limited.suggestLocations(viewer, input, signal)).issue, "quota");
+  assert.equal((await limited.suggestLocations(viewer, input, signal)).issue, "quota");
+  assert.equal(count, 1);
+  const failed = locationService(environment, async () => { throw new Error("internal upstream fixture"); });
+  const result = await failed.suggestLocations(viewer, input, signal);
+  assert.equal(result.issue, "unavailable");
+  assert.doesNotMatch(JSON.stringify(result), /internal upstream fixture/);
+  assert.equal(failed.checkCityInput(viewer, "Old town", "", "", { city: "Old town", country: null }), true);
+  assert.equal(failed.checkCityInput(viewer, "Anything new", "", "", null), false);
+});
+
+test("location API rejects short and nonauthenticated requests and scopes suggestions to the current user", async () => {
+  const requests = [];
+  const route = (id) => load("app/api/locations/route.ts", {
+    "next/server": { NextResponse: { json: (body, opts) => ({ body, ...opts }) } },
+    "@/lib/session": { getSessionUserId: async () => id },
+    "@/server/location-service": { suggestLocations: async (...args) => { requests.push(args); return { suggestions: [] }; } },
+  }).POST;
+  const request = (body) => ({ json: async () => body, signal: AbortSignal.timeout(1000) });
+  assert.equal((await route(null)(request({ mode: "city", query: "Belgrade" }))).status, 401);
+  assert.equal((await route(viewer)(request({ mode: "city", query: "Be" }))).status, 400);
+  assert.equal(requests.length, 0);
+  await route(viewer)(request({ mode: "city", query: " Београд " }));
+  assert.equal(requests[0][0], viewer);
+  assert.equal(requests[0][1].query, "Београд");
+});
+
+test("navigation URLs use the authorized destination, encode text and never include an origin", () => {
+  const point = { latitude: 44.812, longitude: 20.456 };
+  const direct = locationRules.locationLinks("Public library", point);
+  assert.equal(new URL(direct.google).searchParams.get("destination"), "44.812,20.456");
+  assert.equal(new URL(direct.google).searchParams.get("origin"), null);
+  assert.equal(new URL(direct.apple).searchParams.get("daddr"), "44.812,20.456");
+  assert.equal(new URL(direct.waze).searchParams.get("ll"), "44.812,20.456");
+  const address = "Café & Museum, Belgrade";
+  assert.equal(new URL(locationRules.locationLinks(address).map).searchParams.get("query"), address);
+});
+
+test("public heat is empty for no plans and contributes once per plan rather than per venue or participant", () => {
+  assert.equal(discoverRules.publicPlanHeatFeatures([]).features.length, 0);
+  const plans = [
+    { id: "one", point: { longitude: 20.45, latitude: 44.81 }, count: 8 },
+    { id: "two", point: { longitude: 20.45, latitude: 44.81 }, count: 2 },
+  ];
+  const result = discoverRules.publicPlanHeatFeatures([{ id: "one", plans }]);
+  assert.equal(result.features.length, 2);
+  assert.equal(JSON.stringify(result.features[0].geometry.coordinates), "[20.45,44.81]");
+  assert.doesNotMatch(JSON.stringify(result), /count|private/);
+  assert.equal(discoverRules.readDiscoverFilters(new URLSearchParams("view=map&city=place:London|United Kingdom")).view, "list");
+});
+
+const cacheRules = load("lib/discover-map-cache.ts", { "@/lib/discover": discoverRules });
+const cacheCity = { west: 20, south: 44, east: 21, north: 45 };
+const cacheWest = { west: 20.08, south: 44.08, east: 20.22, north: 44.23 };
+const cacheEast = { west: 20.78, south: 44.08, east: 20.92, north: 44.23 };
+const cacheTtl = 45000;
+const cacheRoot = { id: "city", bounds: cacheCity };
+const mapEntry = (area, at, venues = [], limited = false) => ({ ...area, fetchedAt: at, data: { venues, limited } });
+
+test("complete city coverage serves fresh viewports without requests and refreshes before expiry", () => {
+  const initial = cacheRules.mapCoverage(cacheCity, cacheWest, new Map(), 1000, cacheTtl);
+  assert.equal(initial.requested[0].id, "city");
+  const entries = new Map([["city", mapEntry(cacheRoot, 1000)]]);
+  for (const area of [cacheWest, cacheEast]) {
+    const next = cacheRules.mapCoverage(cacheCity, area, entries, 2000, cacheTtl);
+    assert.equal(next.requested.length, 0);
+    assert.equal(next.covered, true);
+  }
+  const refresh = cacheRules.mapCoverage(cacheCity, cacheEast, entries, 42000, cacheTtl);
+  assert.equal(refresh.covered, true);
+  assert.equal(refresh.requested[0].id, "city");
+  assert.equal(cacheRules.mapCoverage(cacheCity, cacheEast, entries, 46000, cacheTtl).covered, false);
+  assert.equal(cacheRules.mapCacheTtl("30"), 30000);
+  assert.equal(cacheRules.mapCacheTtl("3"), 45000);
+});
+
+test("capped coverage loads the missing geographic cell and reuses it on return", () => {
+  const entries = new Map([["city", mapEntry(cacheRoot, 1000, [], true)]]);
+  const west = cacheRules.mapCoverage(cacheCity, cacheWest, entries, 2000, cacheTtl);
+  assert.equal(west.requested.map(area => area.id).join(","), "city0");
+  entries.set("city0", mapEntry(west.requested[0], 2000));
+  const closeToEdge = { west: 20.25, east: 20.49, south: 44.1, north: 44.2 };
+  assert.equal(cacheRules.mapCoverage(cacheCity, closeToEdge, entries, 3000, cacheTtl).requested.length, 0);
+  const east = cacheRules.mapCoverage(cacheCity, cacheEast, entries, 3000, cacheTtl);
+  assert.equal(east.requested.map(area => area.id).join(","), "city1");
+  entries.set("city1", mapEntry(east.requested[0], 3000));
+  assert.equal(cacheRules.mapCoverage(cacheCity, cacheWest, entries, 4000, cacheTtl).requested.length, 0);
+  entries.set("city0", mapEntry(west.requested[0], 2000, [], true));
+  assert.equal(cacheRules.mapCoverage(cacheCity, cacheWest, entries, 4000, cacheTtl).requested[0].id, "city00");
+});
+
+test("cached responses deduplicate overlaps and discard started, expired and superseded plans", () => {
+  const patch = { id: "city0", bounds: { west: 20, south: 44, east: 20.5, north: 44.5 } };
+  const plan = (id, longitude, startsAt = "2099-01-01") => ({ id, startsAt, point: { longitude, latitude: 44.1 } });
+  const entries = [
+    mapEntry(cacheRoot, 1000, [{ plans: [plan("moved", 20.1), plan("removed", 20.13), plan("retained", 20.8)] }], true),
+    mapEntry(patch, 2000, [{ plans: [plan("moved", 20.15), plan("started", 20.2, "1970-01-01")] }]),
+  ];
+  const live = cacheRules.mapCachedPlans(entries, 3000, cacheTtl);
+  assert.equal(live.map(row => row.id).join(","), "moved,retained");
+  assert.equal(live[0].point.longitude, 20.15);
+  assert.equal(cacheRules.mapCachedPlans(entries, 50000, cacheTtl).length, 0);
+});
+
+test("map authorization scopes replies to the active viewer and mutation invalidation changes the revision", async () => {
+  const changes = [];
+  const invalidate = load("server/discover-map-invalidation.ts", {
+    "node:crypto": require("node:crypto"), "@/lib/discover-map-cache": cacheRules,
+    "next/headers": { cookies: async () => ({ set: (...args) => changes.push(args) }) },
+  });
+  await invalidate.invalidateDiscoverMap();
+  await invalidate.invalidateDiscoverMap();
+  assert.equal(changes[0][0], cacheRules.mapRevisionCookie);
+  assert.notEqual(changes[0][1], changes[1][1]);
+  assert.equal(changes[0][2].path, "/");
+  const route = id => load("app/api/discover/map/route.ts", {
+    "next/server": { NextResponse: { json: (body, opts) => ({ body, ...opts }) } },
+    "@/lib/discover": discoverRules, "@/lib/session": { getSessionUserId: async () => id },
+    "@/server/activity-map-config": { hasPublicPlanLocations: async () => true },
+    "@/server/discover": { getDiscoverMap: async () => ({ venues: [], limited: false }) },
+  });
+  const request = { url: "http://localhost/?bounds=20,44,21,45" };
+  const first = await route("one").GET(request);
+  assert.equal(first.headers["Cache-Control"], "private, no-store");
+  assert.equal(first.headers["X-IRL-Map-Viewer"], "one");
+  assert.equal((await route("two").GET(request)).headers["X-IRL-Map-Viewer"], "two");
+  assert.equal((await route(null).GET(request)).status, 401);
 });

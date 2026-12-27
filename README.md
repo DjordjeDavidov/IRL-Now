@@ -14,7 +14,7 @@ Read [AGENTS.md](AGENTS.md) before making changes, then use these canonical repo
 | [Progress](docs/PROGRESS.md) | Append-only iteration history, validation evidence and handoff |
 | [Design system](docs/DESIGN_SYSTEM.md) | Implementation companion to the existing design decision log; target versus current UI |
 
-Current status is **Sprint 1, iterations 1.2 and 1.3**. IRL-103 and IRL-104 deliver the staged Supabase Auth integration and shared Login/Register design. IRL-102 delivers the public landing and fictional read-only `/demo`. Onboarding redesign is next. See Progress for the staging and release gates.
+Current status is **Sprint 3.6, implemented locally and in review**. Sprint 4 — Communities 2.0 follows review. Onboarding redesign remains deferred. See Progress for the staging and release gates.
 
 ## Current implementation and approved target
 
@@ -47,6 +47,16 @@ Run commands from the Git repository root. The existing checkout has dependencie
 Configuration names referenced by the application include `DATABASE_URL`, `DIRECT_URL`, `SESSION_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` and `GEMINI_API_KEY`. Their values, validity and deployment configuration are not documented here. `.env*` files are ignored. Never expose service-role credentials or session secrets to client code.
 
 For legacy sessions, provision `SESSION_SECRET` as 32 cryptographically random bytes encoded as 64 hexadecimal characters. Use a dedicated value per environment and the same value across its instances. Keep it in secret configuration. Existing cookies from the previous format require a fresh login. Rotating the key also requires users to sign in again. For registration, recovery and social sign-in, configure [Supabase Auth in an isolated environment](docs/AUTH_SETUP.md).
+
+### Location services
+
+Set `GEOAPIFY_API_KEY` and `LOCATION_SELECTION_SECRET` in server-only environment configuration, such as the ignored `.env.local` for development. Generate the selection secret as 32 random bytes encoded as 64 hexadecimal characters, separately from the session secret. Use the same selection secret across instances in one environment. Restart Next.js after applying the configuration. The server's built-in fetch calls Geoapify autocomplete and the explicit full-address search. A configured free project is sufficient. [Geoapify documentation](https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/) · [Free plan and attribution](https://www.geoapify.com/pricing/)
+
+The endpoint requires an active account and debounces in the browser. Per-process controls allow up to 24 requests per account per rolling minute, four requests per second across the process, and 1,500 requests per UTC day. A provider quota response pauses provider traffic for one minute. Coordinate limits across multiple replicas using shared counters or an appropriate provider-side quota before scaling. If configuration or quota is unavailable, supported local cities and manual venue text remain available.
+
+The public map uses the existing `activity_public_locations` migration. The optional normalized venue metadata uses `20261227000100_add_public_location_metadata`, applied after the base migration. Both retain legacy text and users' data. Review and back up the explicitly authorized target before applying the migrations. Geocoding results retain Geoapify and data-source attribution.
+
+Set server-side `IRL_DISCOVER_MAP_CACHE_SECONDS` to a value from 30 to 60 to tune Discover's in-memory map freshness. The default is 45 seconds. The activity endpoint still authorizes each request and sends `Cache-Control: private, no-store`.
 
 | Command | Purpose / caveat |
 | --- | --- |

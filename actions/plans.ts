@@ -1,6 +1,9 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { checkCityInput } from "@/server/location-service";
+import { resolvePlanLocation } from "@/server/plan-location";
+import { hasPublicLocationDetails, hasPublicPlanLocations } from "@/server/activity-map-config";
 import { prisma } from "@/lib/prisma";
 import { planCoverError, validatePlanForm, type PlanFormState, type PlanFormValues } from "@/lib/plans";
 import type { InteractionState } from "@/lib/interaction-state";
@@ -20,6 +23,9 @@ function readPlanFields(form: FormData): PlanFormValues {
     title: get("title"), description: get("description"), categoryId: get("categoryId"),
     day: get("day"), time: get("time"), venue: get("venue"), city: get("city"), country: get("country"),
     capacity: get("capacity"), audience: get("audience") as PlanFormValues["audience"], communityId: get("communityId"),
+    publicPin: get("publicPin"),
+    cityReceipt: get("cityReceipt"), venueReceipt: get("venueReceipt"),
+    shareProviderPoint: get("shareProviderPoint") === "yes" ? "yes" : "",
   };
 }
 
@@ -33,6 +39,9 @@ export async function publishPlanAction(_: PlanFormState, form: FormData): Promi
   if (!viewer.profile?.full_name) redirect("/onboarding");
   const { values, errors, startsAt } = validatePlanForm(readPlanFields(form), new Date());
   if (!values || Object.keys(errors).length || !startsAt) return { errors, message: "Check the highlighted fields." };
+  if (!checkCityInput(viewer.id, values.city, values.country, values.cityReceipt || values.venueReceipt, viewer.profile)) {
+    return { errors: { city: "Choose a city from the suggestions." }, message: "Check the city." };
+  }
 
   const image = uploadFrom(form);
   const imageError = planCoverError(image, values.audience === "public");
@@ -52,6 +61,10 @@ export async function publishPlanAction(_: PlanFormState, form: FormData): Promi
         (community?.visibility === "PRIVATE" && values.audience !== "community")) {
       return { errors: { communityId: "Choose a community and audience you can publish to." }, message: "Check the audience." };
     }
+    const pin = resolvePlanLocation(viewer.id, values,
+      values.audience === "public" && community?.visibility !== "PRIVATE");
+    if (pin.error) return { errors: { publicPin: pin.error }, message: "Check the public map pin." };
+    if (pin.details && !await hasPublicLocationDetails()) return { message: "Public venue pinning needs the location database update. Publish with venue text, or choose a manual pin where supported." };
 
     const cover = image ? await uploadImage({ file: image, userId: viewer.id, kind: "post" }) : null;
     const plan = await publishPlan({
@@ -68,13 +81,14 @@ export async function publishPlanAction(_: PlanFormState, form: FormData): Promi
       invite_visibility: values.audience === "followers" ? "FOLLOWERS_FRIENDS" : "PUBLIC",
       image_url: cover?.url,
       image_path: cover?.path,
-    });
+    }, pin.point, pin.details ?? (pin.point && await hasPublicLocationDetails()
+      ? { source: "manual", verification: "host-confirmed" } : undefined));
     id = plan.id;
   } catch {
     return { message: "Could not publish the plan. Check the connection or try again." };
   }
 
-  revalidatePlanSurfaces(id);
+  await revalidatePlanSurfaces(id);
   redirect(`/activity/${id}?status=published`);
 }
 
@@ -87,15 +101,27 @@ export async function editPlanAction(id: string, _: PlanFormState, form: FormDat
   try {
     const plan = await prisma.activities.findFirst({
       where: { ...hostPlanWhere(viewer.id, id), status: { in: ["OPEN", "FULL"] }, start_time: { gt: new Date() } },
-      select: { invite_visibility: true, communities: { select: { visibility: true } } },
+      select: { city: true, country: true, location_text: true, invite_visibility: true, communities: { select: { visibility: true } } },
     });
     if (!plan) return { message: "This plan is unavailable for management." };
+    const publicAudience = plan.invite_visibility === "PUBLIC" && plan.communities?.visibility !== "PRIVATE";
+    if (!checkCityInput(viewer.id, values.city, values.country, values.cityReceipt || values.venueReceipt, plan)) {
+      return { errors: { city: "Choose a city from the suggestions." }, message: "Check the city." };
+    }
+    const comparablePin = publicAudience && values.publicPin && !values.shareProviderPoint
+      && values.venue === (plan.location_text ?? "") && values.city === (plan.city ?? "") && values.country === (plan.country ?? "");
+    const existing = comparablePin && await hasPublicPlanLocations()
+      ? await prisma.activity_public_locations.findUnique({ where: { activity_id: id }, select: { longitude: true, latitude: true } }) : null;
+    const unchanged = existing && values.publicPin === `${existing.longitude},${existing.latitude}`;
+    const pin = unchanged ? {} : resolvePlanLocation(viewer.id, values, publicAudience);
+    if (pin.error) return { errors: { publicPin: pin.error }, message: "Check the public map pin." };
+    if (pin.details && !await hasPublicLocationDetails()) return { message: "Public venue pinning needs the location database update." };
     if (values.categoryId && !await prisma.activity_categories.findUnique({ where: { id: values.categoryId }, select: { id: true } })) {
       return { errors: { categoryId: "Choose an available category." }, message: "Check the category." };
     }
 
     const image = uploadFrom(form);
-    const imageError = planCoverError(image, plan.invite_visibility === "PUBLIC" && plan.communities?.visibility !== "PRIVATE");
+    const imageError = planCoverError(image, publicAudience);
     if (imageError) return { errors: { image: imageError }, message: "Check the cover photo." };
     const cover = image ? await uploadImage({ file: image, userId: viewer.id, kind: "post" }) : undefined;
     const result = await managePlan(viewer.id, id, {
@@ -103,13 +129,15 @@ export async function editPlanAction(id: string, _: PlanFormState, form: FormDat
       location_text: values.venue || null, city: values.city || null, country: values.country || null,
       category_id: values.categoryId || null, max_participants: values.capacity ? Number(values.capacity) : null,
       image: cover,
+      publicPin: pin.point,
+      locationDetails: pin.details,
     });
     if (result.status !== "success") return { message: result.message };
   } catch {
     return { message: "Could not save the plan. Try again." };
   }
 
-  revalidatePlanSurfaces(id);
+  await revalidatePlanSurfaces(id);
   redirect(`/activity/${id}/manage?status=updated`);
 }
 
@@ -117,6 +145,6 @@ export async function cancelPlanAction(_: InteractionState, form: FormData): Pro
   const viewer = await getCurrentUserOrRedirect();
   const activityId = String(form.get("activityId") ?? "");
   const result = await managePlan(viewer.id, activityId, null);
-  if (result.status === "success") revalidatePlanSurfaces(activityId);
+  if (result.status === "success") await revalidatePlanSurfaces(activityId);
   return result;
 }

@@ -11,16 +11,21 @@ import styles from "@/components/plans/plans.module.css";
 import { planCapacityLabel, planSpotsLeft, planState, planVisibilityLabel } from "@/lib/plans";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { getPlan } from "@/server/plan-queries";
+import { getPublicPlanLocation } from "@/server/public-location-query";
+import { LocationActions } from "@/components/location/location-actions";
+import { discoverHref, readDiscoverFilters } from "@/lib/discover";
 
 export const metadata = { title: "Plan details | IRL Now" };
 
 export default async function ActivityDetailPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; discover?: string }>;
 }) {
-  const [viewer, { id }, { status }] = await Promise.all([getCurrentUserOrRedirect(), params, searchParams]);
+  const [viewer, { id }, { status, discover }] = await Promise.all([getCurrentUserOrRedirect(), params, searchParams]);
   const activity = await getPlan(viewer.id, id);
   if (!activity) notFound();
+  const publicVenue = activity.invite_visibility === "PUBLIC" && activity.communities?.visibility !== "PRIVATE";
+  const location = publicVenue && activity.location_text ? await getPublicPlanLocation(viewer.id, activity.id) : null;
 
   const host = activity.creator_id === viewer.id;
   const joined = activity.activity_participants.length > 0;
@@ -31,10 +36,14 @@ export default async function ActivityDetailPage({ params, searchParams }: {
   const spots = planSpotsLeft(capacity, count);
   const post = activity.posts[0];
   const destination = `/activity/${id}`;
+  const discoverBack = typeof discover === "string" && discover.length <= 2000
+    && (discover === "/explore" || discover.startsWith("/explore?"))
+    ? discoverHref(readDiscoverFilters(new URLSearchParams(discover.slice("/explore".length))))
+    : null;
 
   return (
     <PlanShell viewer={viewer}>
-      <PlanHeading title="Plan details" back={closed ? "/my-plans?tab=past" : host || joined ? "/my-plans" : "/explore?tab=events"} />
+      <PlanHeading title="Plan details" back={discoverBack ?? (closed ? "/my-plans?tab=past" : host || joined ? "/my-plans" : "/explore?tab=events")} />
       {status === "published" && host && <p className={styles.successBox} role="status">Plan published.</p>}
       <PlanCover url={activity.image_url} category={activity.activity_categories?.slug} className={styles.heroCover} />
       <div className={styles.detailsGrid}>
@@ -80,8 +89,11 @@ export default async function ActivityDetailPage({ params, searchParams }: {
           )}
           {!host && !closed && activity.host && <MessageCreatorButton creatorId={activity.host.id} className={styles.secondary} />}
           {activity.location_text && (
-            <div className={styles.locationPreview}><MapPin aria-hidden="true" />
-              <div><strong>{activity.location_text}</strong><p className={styles.muted}>{activity.city || "Meeting point"}</p></div>
+            <div>
+              <div className={styles.locationPreview}><MapPin aria-hidden="true" />
+                <div><strong>{activity.location_text}</strong><p className={styles.muted}>{activity.city || "Meeting point"}</p></div>
+              </div>
+              <LocationActions address={activity.location_text} point={location?.point} external={publicVenue} credit={location?.credit} />
             </div>
           )}
           <div className={styles.planSettings}>

@@ -1,4 +1,5 @@
 "use client";
+import { CityFields } from "@/components/location/location-picker";
 
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { social_mode } from "@/lib/prisma-generated";
@@ -178,6 +179,8 @@ export function ProfileSetupForm({
           />
           {state.errors?.username ? <p className="mt-2 text-sm text-rose-400">{state.errors.username[0]}</p> : null}
         </div>
+        <CityFields prefix="onboarding" initialCity={user.profile?.city} initialCountry={user.profile?.country}
+          className="w-full rounded-2xl border border-[var(--border)] px-4 py-3" error={state.errors?.city?.[0]} />
         <div className="sm:col-span-2">
           <div className="mb-2 flex items-center justify-between gap-4">
             <label className="text-sm font-medium text-slate-200" htmlFor="avatar">

@@ -1,4 +1,5 @@
 "use server";
+import { invalidateDiscoverMap } from "@/server/discover-map-invalidation";
 
 import { publicUserSelect } from "@/lib/user-projections";
 import { revalidatePath } from "next/cache";
@@ -237,6 +238,7 @@ export async function sendDirectMessageAction(formData: FormData) {
 export async function blockDirectMessageUserAction(threadId: string) {
   const currentUser = await getCurrentUserOrRedirect();
   await blockDirectMessageUser(currentUser.id, threadId);
+  await invalidateDiscoverMap();
   revalidateMessagingSurfaces(threadId);
 }
 

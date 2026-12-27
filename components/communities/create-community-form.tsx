@@ -1,4 +1,5 @@
 "use client";
+import { CityFields } from "@/components/location/location-picker";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -37,6 +38,8 @@ type CommunityFormValues = {
   visibility: "PUBLIC" | "PRIVATE";
   coverUrl?: string | null;
   iconUrl?: string | null;
+  city?: string | null;
+  country?: string | null;
 };
 
 type Props = {
@@ -577,6 +580,9 @@ export function CreateCommunityForm({ action, mode = "create", initialValues }: 
             value={nameValue}
           />
         </FieldShell>
+
+        <CityFields prefix="community" initialCity={initialValues?.city} initialCountry={initialValues?.country}
+          className={baseInputClass(Boolean(state.errors?.city))} error={state.errors?.city?.[0]} />
 
         <FieldShell error={descriptionError} icon={Sparkles} label="Description">
           <textarea

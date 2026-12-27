@@ -425,6 +425,14 @@ Date **2026-12-27**, Europe/Belgrade. Branch `main`, base `77f9a0a`. Verified th
 - GitHub reported that the Vercel production deployment of `77f9a0a` failed. The most recent successful deployment in the checked GitHub history was `10082b4`. The unique deployment URLs redirected before showing a public bundle, and Vercel's deployment API returned 403 without authentication. The live URL also returned 404 for the newer location and map APIs and the Sprint 5 Business Management and onboarding completion routes. The exact serving commit and the build failure reason remain unverified.
 - Vercel dashboard and API access were unavailable. Runtime logs, Production variables, the configured database target, the Supabase project used by Vercel and the repair remain pending access. No deployed configuration or account records changed. Git diff validation passed. See [Auth setup](AUTH_SETUP.md) for the verified requirements.
 
+## Vercel Prisma Client build fix
+
+Date **2026-12-27**, Europe/Belgrade. Branch `main`, base `52dd7be`, fix `a7a1014` pushed to `origin/main`. Updated `package.json` to generate Prisma Client from the checked-in schema before every Next.js build. The schema and database were unchanged by this fix.
+
+- Prisma validation, typecheck, the production build and all 82 regression tests passed in a separate Windows checkout without a pre-generated client. The main checkout hit the existing Windows engine DLL lock. The fresh Prisma Client matched the canonical schema and exposed all seven Sprint 5 and 5.6 model delegates.
+- Read-only verification matched all 50 scalar columns for those seven models in the authorized hosted development database. The database configured for Vercel was outside this check.
+- Vercel reported a successful Production deployment for `a7a1014` through the Git integration. The live alias served the Business Management and onboarding routes and returned the expected anonymous rejection for the Discover Map API. A separate deployment with the cache disabled could not be requested or confirmed without authenticated Vercel access.
+
 ## Future iteration entry template
 
 Append new entries above this template; keep earlier records intact.

@@ -1,348 +1,94 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useCallback, useRef, useState, useTransition } from "react";
 import {
-  blockDirectMessageUserAction,
-  deleteDirectMessageThreadAction,
-  deleteMessageAction,
-  sendCommunityChatMessageAction,
-  sendDirectMessageAction,
-  toggleMessageLikeAction,
+  blockDirectMessageUserAction, deleteDirectMessageThreadAction, deleteMessageAction,
+  sendCommunityChatMessageAction, sendDirectMessageAction, sendPlanChatMessageAction, toggleMessageLikeAction,
 } from "@/actions/messages";
-import { ChatLayout, type ChatItem, type ChatHeaderData, type ChatDetailsData } from "@/components/chat";
-import { useEffect, useState, useTransition } from "react";
+import { ChatLayout } from "@/components/chat/chat-layout";
+import type { Message } from "@/components/chat/message-list";
+import { useChatRefresh } from "@/components/chat/use-chat-refresh";
+import type { ChatItem } from "@/lib/chat";
+import type { ChatDetails } from "@/server/chat-queries";
 
-type UnifiedChat = {
-  id: string;
-  type: "dm" | "community";
-  title: string;
-  avatar: string | null;
-  lastMessage: string | null;
-  lastMessageAt: Date | null;
-  unreadCount?: number;
-  metadata?: {
-    username?: string;
-    slug?: string;
-    memberCount?: number;
-    description?: string | null;
-    creator?: string;
-    creatorId?: string;
-  };
-};
-
-type ChatDetail = {
-  type: "dm" | "community";
-  id: string;
-  title: string;
-  description?: string;
-  avatar: string | null;
-  messages: Array<{
-    id: string;
-    senderId: string;
-    senderName: string;
-    senderAvatar?: string | null;
-    text: string;
-    imageUrl?: string | null;
-    isDeleted?: boolean;
-    likeCount?: number;
-    likedByCurrentUser?: boolean;
-    replyTo?: {
-      id: string;
-      senderId: string;
-      senderName: string;
-      text: string;
-      imageUrl?: string | null;
-      isDeleted?: boolean;
-    } | null;
-    createdAt: Date;
-  }>;
-  initialScrollTargetMessageId?: string | null;
-  seenMessageId?: string | null;
-  canChat: boolean;
-  accessNotice?: string;
-  details: {
-    type: "dm" | "community";
-    title: string;
-    description?: string;
-    memberCount?: number;
-    creator?: string;
-    createdAt?: Date;
-    avatar?: string | null;
-    currentUserId?: string;
-    members?: Array<{
-      id: string;
-      username: string;
-      name: string;
-      avatar?: string | null;
-      role?: "OWNER" | "ADMIN" | "MODERATOR" | "MEMBER";
-      isCurrentUser?: boolean;
-    }>;
-    sharedMedia?: Array<{
-      id: string;
-      type: "image" | "video";
-      url: string;
-      thumbnailUrl?: string;
-      createdAt: Date;
-    }>;
-    profileUsername?: string;
-    profileBio?: string;
-    profileLocation?: string;
-    isBlocked?: boolean;
-    isBlockedByCurrentUser?: boolean;
-    communitySlug?: string;
-    canAddMembers?: boolean;
-    canLeave?: boolean;
-  };
-};
-
-type Props = {
-  chats: UnifiedChat[];
-  chatDetails: ChatDetail;
-  chatId: string;
-  currentUserId: string;
-};
-
-function mapChatsToItems(chats: UnifiedChat[], selectedChatId: string) {
-  return chats.map((chat) => ({
-    id: chat.id,
-    type: chat.type,
-    title: chat.title,
-    avatar: chat.avatar,
-    lastMessage: chat.lastMessage,
-    lastMessageAt: chat.lastMessageAt,
-    unreadCount: chat.id === selectedChatId ? 0 : chat.unreadCount,
-    metadata: chat.metadata,
-  }));
-}
-
-export function ChatPageContent({ chats, chatDetails, chatId, currentUserId }: Props) {
+export function ChatPageContent({ chats, detail, viewerId }: { chats: ChatItem[]; detail: ChatDetails; viewerId: string }) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [chatItemsState, setChatItemsState] = useState<ChatItem[]>(() => mapChatsToItems(chats, chatId));
-  const [chatDetailsState, setChatDetailsState] = useState(chatDetails);
-  const [replyTarget, setReplyTarget] = useState<ChatDetail["messages"][number] | null>(null);
+  const [reply, setReply] = useState<Message | null>(null);
+  const [error, setError] = useState("");
+  const [updating, startTransition] = useTransition();
+  const marking = useRef(new Set<string>());
+  const read = useRef<string>(null);
+  useChatRefresh();
 
-  useEffect(() => {
-    setChatItemsState(mapChatsToItems(chats, chatId));
-  }, [chatId, chats]);
-
-  useEffect(() => {
-    setChatDetailsState(chatDetails);
-    setReplyTarget(null);
-  }, [chatDetails]);
-
-  // Map raw chats to ChatItem type
-  const chatItems: ChatItem[] = chatItemsState;
-
-  // Prepare header data
-  const headerData: ChatHeaderData = {
-    title: chatDetailsState.title,
-    description: chatDetailsState.description,
-    avatar: chatDetailsState.avatar ?? undefined,
-    type: chatDetailsState.type,
-    memberCount: chatDetailsState.type === "community" ? chatDetailsState.details.memberCount : undefined,
-  };
-
-  // Prepare details panel data
-  const detailsData: ChatDetailsData | undefined = {
-    type: chatDetailsState.type,
-    title: chatDetailsState.details.title,
-    description: chatDetailsState.details.description,
-    memberCount: chatDetailsState.details.memberCount,
-    creator: chatDetailsState.details.creator,
-    createdAt: chatDetailsState.details.createdAt,
-    avatar: chatDetailsState.details.avatar,
-    members: chatDetailsState.details.members,
-    sharedMedia: chatDetailsState.details.sharedMedia,
-    profileUsername: chatDetailsState.details.profileUsername,
-    profileBio: chatDetailsState.details.profileBio,
-    profileLocation: chatDetailsState.details.profileLocation,
-    isBlocked: chatDetailsState.details.isBlocked,
-    isBlockedByCurrentUser: chatDetailsState.details.isBlockedByCurrentUser,
-    chatId,
-    canAddMembers: chatDetailsState.details.canAddMembers,
-    canLeave: chatDetailsState.details.canLeave,
-  };
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function markAsRead() {
-      setChatItemsState((currentChats) =>
-        currentChats.map((chat) =>
-          chat.id === chatId
-            ? {
-                ...chat,
-                unreadCount: 0,
-              }
-            : chat,
-        ),
-      );
-
-      try {
-        await fetch("/api/chats/read", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            chatId,
-            chatType: chatDetailsState.type,
-          }),
-          signal: controller.signal,
-          keepalive: true,
-        });
-
-        setChatItemsState((currentChats) =>
-          currentChats.map((chat) =>
-            chat.id === chatId
-              ? {
-                  ...chat,
-                  unreadCount: 0,
-                }
-              : chat,
-          ),
-        );
-        window.dispatchEvent(new CustomEvent("syncup:counts-refresh"));
-      } catch {
-        // Quietly ignore read sync failures; the next refresh can retry.
-      }
-    }
-
-    void markAsRead();
-
-    return () => controller.abort();
-  }, [chatDetailsState.type, chatId]);
-
-  async function handleSendMessage(formData: FormData) {
-    await new Promise<void>((resolve, reject) => {
-      startTransition(() => {
-        void (async () => {
-          try {
-            if (replyTarget) {
-              formData.append("replyToMessageId", replyTarget.id);
-            }
-
-            if (chatDetailsState.type === "community") {
-              formData.append("communityId", chatId);
-              await sendCommunityChatMessageAction(formData);
-            } else {
-              formData.append("threadId", chatId);
-              await sendDirectMessageAction(formData);
-            }
-
-            setChatItemsState((currentChats) =>
-              currentChats.map((chat) =>
-                chat.id === chatId
-                  ? {
-                      ...chat,
-                      unreadCount: 0,
-                    }
-                  : chat,
-              ),
-            );
-            setReplyTarget(null);
-            window.dispatchEvent(new CustomEvent("syncup:counts-refresh"));
-            router.refresh();
-            resolve();
-          } catch (error) {
-            console.error("Failed to send message:", error);
-            reject(error);
-          }
-        })();
+  const readThrough = useCallback(async (through: string) => {
+    if (read.current === through || marking.current.has(through)) return;
+    marking.current.add(through);
+    try {
+      const response = await fetch("/api/chats/read", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chatId: detail.id, chatType: detail.type, through }),
       });
-    });
+      if (response.ok) {
+        read.current = through;
+        window.dispatchEvent(new Event("syncup:counts-refresh"));
+        router.refresh();
+      }
+    } catch {
+      // The next visible refresh can retry.
+    } finally {
+      marking.current.delete(through);
+    }
+  }, [detail.id, detail.type, router]);
+
+  async function send(form: FormData) {
+    const kind = detail.type;
+    const [field, action] = kind === "dm" ? ["threadId", sendDirectMessageAction] as const
+      : kind === "community" ? ["communityId", sendCommunityChatMessageAction] as const : ["planId", sendPlanChatMessageAction] as const;
+    form.set(field, detail.id);
+    const result = await action(form);
+    if (result.ok) {
+      setReply(null);
+      router.refresh();
+    }
+    return result;
   }
 
-  async function handleToggleLike(messageId: string) {
-    startTransition(() => {
-      void (async () => {
-        try {
-          await toggleMessageLikeAction(chatDetailsState.type, chatId, messageId);
-          router.refresh();
-        } catch (error) {
-          console.error("Failed to toggle message like:", error);
-        }
-      })();
-    });
+  async function interact(messageId: string, remove: boolean) {
+    if (detail.type !== "dm" && detail.type !== "community") return;
+    setError("");
+    try {
+      const changed = await (remove ? deleteMessageAction : toggleMessageLikeAction)(detail.type, detail.id, messageId);
+      if (changed) {
+        if (remove && reply?.id === messageId) setReply(null);
+        router.refresh();
+      } else setError("This message action is unavailable.");
+    } catch {
+      setError("This message action is unavailable.");
+    }
   }
 
-  async function handleDeleteMessage(messageId: string) {
-    startTransition(() => {
-      void (async () => {
-        try {
-          await deleteMessageAction(chatDetailsState.type, chatId, messageId);
-          if (replyTarget?.id === messageId) {
-            setReplyTarget(null);
-          }
-          router.refresh();
-        } catch (error) {
-          console.error("Failed to delete message:", error);
-        }
-      })();
-    });
-  }
-
-  async function handleBlockChat() {
+  function manageConversation(block: boolean) {
+    if (!window.confirm(block ? "Block this person and hide the conversation?" : "Hide this conversation from your inbox?")) return;
     startTransition(async () => {
       try {
-        await blockDirectMessageUserAction(chatId);
-        window.dispatchEvent(new CustomEvent("syncup:counts-refresh"));
-        router.refresh();
-      } catch (error) {
-        console.error("Failed to block user:", error);
-      }
+        const done = await (block ? blockDirectMessageUserAction : deleteDirectMessageThreadAction)(detail.id);
+        if (done) {
+          window.dispatchEvent(new Event("syncup:counts-refresh"));
+          router.replace("/chats");
+          router.refresh();
+          return;
+        }
+      } catch {}
+      setError("Could not update the conversation. Try again.");
     });
   }
 
-  async function handleDeleteChat() {
-    startTransition(async () => {
-      try {
-        await deleteDirectMessageThreadAction(chatId);
-        window.dispatchEvent(new CustomEvent("syncup:counts-refresh"));
-        router.push("/chats");
-        router.refresh();
-      } catch (error) {
-        console.error("Failed to delete chat:", error);
-      }
-    });
-  }
-
-  const handleSelectChat = (id: string) => {
-    router.push(`/chats/${id}`);
-  };
-
-  const handleReplyToMessage = (message: ChatDetail["messages"][number]) => {
-    setReplyTarget({
-      ...message,
-      senderName: message.senderId === currentUserId ? "You" : message.senderName,
-    });
-  };
-
-  return (
-    <ChatLayout
-      chats={chatItems}
-      selectedChatId={chatId}
-      onSelectChat={handleSelectChat}
-      currentUserId={currentUserId}
-      currentChatHeader={headerData}
-      messages={chatDetailsState.messages}
-      initialScrollTargetMessageId={chatDetailsState.initialScrollTargetMessageId}
-      seenMessageId={chatDetailsState.seenMessageId}
-      onSendMessage={handleSendMessage}
-      onDeleteMessage={handleDeleteMessage}
-      onReplyToMessage={handleReplyToMessage}
-      onToggleMessageLike={handleToggleLike}
-      replyTarget={replyTarget}
-      onCancelReply={() => setReplyTarget(null)}
-      canChat={chatDetailsState.canChat}
-      composerDisabled={isPending}
-      composerPlaceholder={chatDetailsState.accessNotice ?? undefined}
-      allowAttachments={chatDetailsState.type === "dm" && chatDetailsState.canChat}
-      chatDetailsData={detailsData}
-      onBlockChat={chatDetailsState.type === "dm" ? handleBlockChat : undefined}
-      onDeleteChat={chatDetailsState.type === "dm" ? handleDeleteChat : undefined}
-      detailsActionPending={isPending}
-    />
-  );
+  const canInteract = detail.type === "dm" || detail.type === "community";
+  return <ChatLayout chats={chats} viewerId={viewerId} detail={detail} onSend={send} onReadThrough={readThrough}
+    onToggleMessageLike={canInteract ? (id) => interact(id, false) : undefined}
+    onDeleteMessage={canInteract ? (id) => interact(id, true) : undefined}
+    onReplyToMessage={canInteract ? (message) => setReply(message) : undefined} replyTarget={reply} onCancelReply={() => setReply(null)}
+    onBlockChat={detail.type === "dm" ? () => manageConversation(true) : undefined}
+    onDeleteChat={detail.type === "dm" ? () => manageConversation(false) : undefined} updating={updating} error={error} />;
 }

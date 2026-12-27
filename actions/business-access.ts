@@ -31,6 +31,10 @@ export async function changeBusinessAccessAction(_: InteractionState, form: Form
   }
   if (change.operation === "accept") await invalidateDiscoverMap();
   revalidatePath("/business", "layout");
+  revalidatePath("/activity");
   revalidatePath("/explore");
-  return { status: "success", message: change.operation === "invite" ? "Invitation sent." : "Business access updated." };
+  const message = change.operation === "invite" ? "Invitation sent to Notifications."
+    : change.operation === "accept" ? "Invitation accepted."
+    : change.operation === "decline" ? "Invitation declined." : "Business access updated.";
+  return { status: "success", message };
 }

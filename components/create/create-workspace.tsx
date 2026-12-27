@@ -33,7 +33,7 @@ export function CreateWorkspace({ initialType, back, author, community, plans, p
   community: CreateCommunity | null;
   plans: LinkablePlan[];
   privatePhotos: boolean;
-  planProps: Pick<PlanFormProps, "initial" | "categories" | "communities" | "pinAvailable" | "linkedBusiness">;
+  planProps: Pick<PlanFormProps, "initial" | "categories" | "communities" | "pinAvailable" | "linkedBusiness" | "interestOptions">;
 }) {
   const [type, setType] = useState(initialType);
   const [step, setStep] = useState(0);

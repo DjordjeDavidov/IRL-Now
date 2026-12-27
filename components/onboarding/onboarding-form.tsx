@@ -1,25 +1,34 @@
 "use client";
 
-import { Building2, Camera, Check, Compass, Heart, MapPin } from "lucide-react";
+import { Building2, Camera, Compass, MapPin } from "lucide-react";
 import { useActionState, useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { CityFields, LocationAttribution, LocationPicker } from "@/components/location/location-picker";
+import { InterestPicker } from "@/components/now/interest-picker";
+import type { CatalogInterest } from "@/lib/now-mode";
 import { businessCategories } from "@/lib/business";
+import { businessProfilePhotoTypes, prepareBusinessProfilePhotos } from "@/lib/business-profile-media";
 import { minimumPersonalAge, type OnboardingIntent } from "@/lib/onboarding";
 import type { FormState } from "@/lib/validation";
 import styles from "./onboarding.module.css";
 
 type Action = (previous: FormState, form: FormData) => Promise<FormState>;
 type Photo = { label: string; key: string; url?: string; required?: boolean };
-type Choice = { id: string; name: string; image?: string };
+type Choice = CatalogInterest;
 type Fields = {
-  name?: string; username?: string; interests?: string[]; city?: string; country?: string; visibility?: "PRIVATE" | "PUBLIC";
+  name?: string; username?: string; interests?: string[]; favorites?: string[]; city?: string; country?: string; visibility?: "PRIVATE" | "PUBLIC";
   avatar?: string; category?: string; description?: string; address?: string; logo?: string; cover?: string;
 };
 
-function StepForm({ action, label = "Continue", children }: {
-  action: Action; label?: string; children: (file: (key: string, entry: File | undefined) => void) => ReactNode;
+function StepForm({ action, label = "Continue", businessPhotos = false, children }: {
+  action: Action; label?: string; businessPhotos?: boolean; children: (file: (key: string, entry: File | undefined) => void) => ReactNode;
 }) {
-  const [result, submit, pending] = useActionState(action, { message: "" });
+  const [result, submit, pending] = useActionState(async (previous: FormState, form: FormData) => {
+    if (businessPhotos) {
+      try { await prepareBusinessProfilePhotos(form); }
+      catch (error) { return { message: error instanceof Error ? error.message : "Choose a different image." }; }
+    }
+    return action(previous, form);
+  }, { message: "" });
   const [selected, setSelected] = useState<Record<string, File | undefined>>({});
   return <form action={(form) => {
     for (const [key, entry] of Object.entries(selected)) if (entry) form.set(key, entry);
@@ -66,41 +75,13 @@ function ImageField({ photo, onChoose }: { photo: Photo; onChoose: (entry: File 
       <img src={preview} alt="" className={photo.key === "cover" ? styles.coverPreview : styles.avatar} />
     ) : <span className={styles.avatar}><Camera size={22} aria-hidden /></span>}
     <span className={styles.label}>{photo.label}</span>
-    <input type="file" className={styles.input} accept="image/jpeg,image/png,image/webp,image/avif" required={photo.required && !photo.url && !selection}
+    <input type="file" className={styles.input} accept={businessProfilePhotoTypes} required={photo.required && !photo.url && !selection}
       onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         setSelection(file ? { file, url: URL.createObjectURL(file) } : undefined);
         onChoose(file);
       }} />
   </label>;
-}
-
-function InterestSelection({ choices, initial }: { choices: Choice[]; initial?: string[] }) {
-  const [selected, setSelected] = useState(initial ?? []);
-  const [query, setQuery] = useState("");
-  const list = choices.filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase()));
-  return <>
-    <div className={styles.searchRow}>
-      <label className={styles.label}>Search interests<input type="search" className={styles.input} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <p className={styles.tally} aria-live="polite"><Check size={16} aria-hidden /> {selected.length} selected</p>
-    </div>
-    {selected.map((id) => <input key={id} type="hidden" name="interests" value={id} />)}
-    <div className={styles.interests} role="group" aria-label="Interests">
-      {list.map(({ id, name, image }) => {
-        const checked = selected.includes(id);
-        return <label className={styles.interest} data-photo={Boolean(image)} key={id}>
-          <input type="checkbox" checked={checked} disabled={!checked && selected.length >= 50}
-            onChange={(event) => setSelected(event.target.checked ? [...selected, id] : selected.filter((value) => value !== id))} />
-          {image ? (
-            // eslint-disable-next-line @next/next/no-img-element -- Bundled thumbnails with CSS-responsive display.
-            <img src={image} alt="" loading="lazy" />
-          ) : <span className={styles.interestPlaceholder}><Heart size={18} aria-hidden /></span>}
-          <strong>{name}</strong><span className={styles.check} aria-hidden>{checked ? <Check size={14} /> : null}</span>
-        </label>;
-      })}
-    </div>
-    {!list.length && <p className={styles.muted}>{query ? "No interests match your search." : "There are no interests to choose from yet. You can continue."}</p>}
-  </>;
 }
 
 export function OnboardingStep({ action, intent, step, initial, choices = [], savedAge = false }: {
@@ -122,7 +103,7 @@ export function OnboardingStep({ action, intent, step, initial, choices = [], sa
   const personal = intent === "PERSONAL";
   const label = personal && step === 5 ? "Finish setup" : !personal && step === 3 ? "Create business profile" : "Continue";
 
-  return <StepForm action={action} label={label}>{(file) => {
+  return <StepForm action={action} label={label} businessPhotos={!personal && step === 1}>{(file) => {
     if (personal && step === 1) return <label className={styles.label}>
       Date of birth<input type="date" className={styles.input} {...field("birthday")} required={!savedAge} />
       <span className={styles.muted}>
@@ -136,7 +117,7 @@ export function OnboardingStep({ action, intent, step, initial, choices = [], sa
         <label className={styles.label}>Username<input className={styles.input} {...field("username")} required minLength={3} maxLength={30} pattern="[A-Za-z0-9_]+" autoCapitalize="none" autoComplete="username" /></label>
       </div>
     </>;
-    if (personal && step === 3) return <InterestSelection choices={choices} initial={initial.interests} />;
+    if (personal && step === 3) return <InterestPicker catalog={choices} name="interests" initial={initial.interests} favorites={initial.favorites} suggestions={Boolean(initial.favorites)} />;
     if (personal && step === 4) return <CityFields initialCity={initial.city} initialCountry={initial.country} className={styles.input} prefix="onboarding" />;
     if (personal) return <>
       <label className={styles.label}>Profile visibility<select className={styles.input} {...field("visibility")}>

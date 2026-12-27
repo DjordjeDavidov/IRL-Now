@@ -28,7 +28,7 @@ export function NewChatButton({ className, iconClassName, label = "New chat" }: 
         <Plus className={cn("h-4.5 w-4.5", iconClassName)} />
         {label ? <span>{label}</span> : <span className="sr-only">Start a new chat</span>}
       </button>
-      <NewChatModal open={open} onClose={() => setOpen(false)} />
+      {open && <NewChatModal onClose={() => setOpen(false)} />}
     </>
   );
 }

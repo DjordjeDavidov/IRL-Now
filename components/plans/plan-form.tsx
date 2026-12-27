@@ -10,6 +10,8 @@ import type { DraftStatus } from "@/components/create/draft-guard";
 import { cityForVenue, type Coordinates, type MapVenue } from "@/lib/discover";
 import { LocationAttribution, LocationPicker } from "@/components/location/location-picker";
 import type { LocationSuggestion } from "@/lib/location";
+import { InterestPicker } from "@/components/now/interest-picker";
+import type { CatalogInterest } from "@/lib/now-mode";
 import { PlanCover } from "./plan-media";
 import styles from "./plans.module.css";
 
@@ -23,6 +25,8 @@ export type PlanFormProps = {
   categories: { id: string; name: string; slug: string }[];
   communities: { id: string; name: string }[];
   pinAvailable?: boolean;
+  interestOptions?: CatalogInterest[];
+  initialInterests?: string[];
   linkedBusiness?: { kind: "event" | "venue"; id: string; title: string };
   edit?: { imageUrl: string | null; count: number; visibility: string; canUpload: boolean };
   back: string;
@@ -45,8 +49,9 @@ function Field({ label, field, error, children }: {
   );
 }
 
-export function PlanForm({ action, initial, categories, communities, pinAvailable, linkedBusiness, edit, back, communityContext, wizardStep, onStepChange, onStatusChange, onExit }: PlanFormProps) {
+export function PlanForm({ action, initial, categories, communities, pinAvailable, interestOptions, initialInterests = [], linkedBusiness, edit, back, communityContext, wizardStep, onStepChange, onStatusChange, onExit }: PlanFormProps) {
   const [values, setValues] = useState(initial);
+  const [interests, setInterests] = useState(initialInterests);
   const [localStep, setLocalStep] = useState(0);
   const step = wizardStep ?? localStep;
   const setStep = onStepChange ?? setLocalStep;
@@ -61,7 +66,7 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
   const confirmed = useRef(false);
   const submitted = useRef(false);
   const [attempted, setAttempted] = useState<string | null>(null);
-  const draftVersion = JSON.stringify([values, image?.url]);
+  const draftVersion = JSON.stringify([values, image?.url, interests]);
   const confirmTitle = useId();
   const linkedBusinessNote = linkedBusiness && <p className={styles.muted}>Linked business {linkedBusiness.kind} · {linkedBusiness.title}</p>;
   const category = categories.find(({ id }) => id === values.categoryId);
@@ -85,6 +90,10 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
     for (const [key, value] of Object.entries(values)) if (value !== undefined) payload.set(key, value);
     if (image && coverAllowed) payload.set("image", image.file);
     if (linkedBusiness) payload.set(linkedBusiness.kind === "event" ? "businessEventId" : "businessVenueId", linkedBusiness.id);
+    if (interestOptions) {
+      payload.set("plan_interest_fields", "yes");
+      interests.forEach((id) => payload.append("plan_interest", id));
+    }
     try {
       return await action(previous, payload);
     } finally {
@@ -92,7 +101,7 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
     }
   }, {});
 
-  const dirty = Boolean(image) || (Object.keys(initial) as (keyof PlanFormValues)[]).some((key) => values[key] !== initial[key]);
+  const dirty = Boolean(image) || interests.join() !== initialInterests.join() || (Object.keys(initial) as (keyof PlanFormValues)[]).some((key) => values[key] !== initial[key]);
   useEffect(() => {
     onStatusChange?.({ dirty, pending });
   }, [dirty, onStatusChange, pending]);
@@ -183,6 +192,9 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
           {categories.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
         </select>
       </Field>
+      {interestOptions && <details><summary>Plan interests (optional)</summary>
+        <InterestPicker catalog={interestOptions} selected={interests} onChange={setInterests} limit={8} />
+      </details>}
       <Field label="Description (optional)" field="description" error={errors.description}>
         <textarea {...editable("description")} onChange={(event) => update("description", event.target.value)} rows={3} maxLength={2000} placeholder="What should people know?" />
       </Field>
@@ -359,7 +371,9 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
           <div className={styles.panel}>
             <h2 tabIndex={-1} ref={stepHeading}>Review plan</h2>
             {linkedBusinessNote}
-            <div className={styles.reviewRow}><div><strong>Basics</strong><p>{values.title} · {category?.name}</p></div><button type="button" className={styles.textButton} onClick={() => setStep(0)}>Edit basics</button></div>
+            <div className={styles.reviewRow}><div><strong>Basics</strong><p>{values.title} · {category?.name}</p>
+              {interests.length > 0 && <p>{interestOptions?.filter((item) => interests.includes(item.id)).map((item) => item.name).join(", ")}</p>}
+            </div><button type="button" className={styles.textButton} onClick={() => setStep(0)}>Edit basics</button></div>
             <div className={styles.reviewRow}><div><strong>When & where</strong><p className={styles.factsLine}><CalendarDays aria-hidden="true" />{start && formatPlanDate(start)}</p><p className={styles.factsLine}><MapPin aria-hidden="true" />{values.venue} · {values.city}</p>{values.publicPin && <p className={styles.muted}>Public map pin selected</p>}</div><button type="button" className={styles.textButton} onClick={() => setStep(1)}>Edit time and place</button></div>
             <div className={styles.reviewRow}><div><strong>People</strong><p>{values.capacity} spots including the host · {visibility}</p></div><button type="button" className={styles.textButton} onClick={() => setStep(2)}>Edit people</button></div>
           </div>

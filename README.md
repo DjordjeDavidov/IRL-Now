@@ -14,7 +14,7 @@ Read [AGENTS.md](AGENTS.md) before making changes, then use these canonical repo
 | [Progress](docs/PROGRESS.md) | Append-only iteration history, validation evidence and handoff |
 | [Design system](docs/DESIGN_SYSTEM.md) | Implementation companion to the existing design decision log; target versus current UI |
 
-Current status is **Sprint 3.6, implemented locally and in review**. Sprint 4 — Communities 2.0 follows review. Onboarding redesign remains deferred. See Progress for the staging and release gates.
+Current status is **Sprint 6.1–6.5, in development review**. The communication migrations are applied to the authorized development project. See Progress for acceptance and release gates.
 
 ## Current implementation and approved target
 
@@ -57,6 +57,26 @@ The endpoint requires an active account and debounces in the browser. Per-proces
 The public map uses the existing `activity_public_locations` migration. The optional normalized venue metadata uses `20261227000100_add_public_location_metadata`, applied after the base migration. Both retain legacy text and users' data. Review and back up the explicitly authorized target before applying the migrations. Geocoding results retain Geoapify and data-source attribution.
 
 Set server-side `IRL_DISCOVER_MAP_CACHE_SECONDS` to a value from 30 to 60 to tune Discover's in-memory map freshness. The default is 45 seconds. The activity endpoint still authorizes each request and sends `Cache-Control: private, no-store`.
+
+### Messaging
+
+Set `IRL_PRIVATE_CHAT_MEDIA_BUCKET` to a Supabase Storage bucket configured as private to enable new direct-message images. The app also accepts the existing `IRL_PRIVATE_POST_MEDIA_BUCKET` when no chat bucket is set and writes chat images under a separate prefix. The server authorizes reads per conversation. Historical public attachment links require a separate migration to private Storage.
+
+Dedicated plan chat and connection notifications require `20261227000400_add_plan_chat_and_connection_notifications`. The migration and the `irl-private-chat-media` bucket are in place on the authorized hosted development project. Review each separate target before applying the migration or setting its private bucket. The Inbox, direct chat, community chat and existing notifications are available independently of that migration.
+
+### IRL Now Mode
+
+Apply the additive `20261227000600_add_irl_now_mode` migration after the existing schema on an authorized, backed-up target. Check and regenerate Prisma Client before enabling rollout. The application can serve its existing flows before the Now tables are present. Existing interest IDs stay valid. For catalog suggestions, review records in `now_interest_suggestions` and add approved interests and aliases in a reviewed catalog change.
+
+The migration is applied to the verified hosted development project used by the local app. The public Vercel alias still returns 404 for `/now`. Verify that deployment’s database configuration separately before applying anything there. If a local Windows server holds Prisma's engine open, release the engine by stopping that dev server, regenerate the client, then restart the server.
+
+Availability changes trigger reconciliation. The active Now workspace checks every 20 seconds while visible. Other signed-in pages reuse the 30-second navigation update while the account is available. For periodic reconciliation without open tabs, configure the deployment scheduler to send `POST /api/now/reconcile` with a Bearer credential matching the server-only `IRL_NOW_RECONCILE_SECRET` (at least 32 characters). Use a dedicated secret. No scheduler is provisioned by the migration.
+
+Matching uses batches of up to 160 accounts and at most three distinct pending offers per person. The starting capacities are five for esports, four for other online formats and most meetups, and six for sports formats. One acceptance reserves a spot. The second opens the single private chat for that group. Remaining seats stay open until capacity, the start cutoff or a group decision closes recruitment. Availability ending revokes pending offers, while accepted commitments persist until a member leaves or the group ends. Ordinary scheduled plans occupy a one-hour compatibility window when no end is available. In-person matching uses coarse areas and conservative travel estimates in Belgrade, Novi Sad and Niš. Online matching ignores distance.
+
+Deterministic rankings are the default. `IRL_NOW_GEMINI=true` opts into a cached format ranking using the existing `GEMINI_API_KEY`. It sends only the local civil hour and accepts bounded scores for the three supported formats. `IRL_NOW_WEATHER=open-meteo` opts into city-centroid current weather for approved non-commercial development use. Both settings are off by default and fall back to deterministic matching. Review provider terms and cost before enabling them. [Gemini SDK request configuration](https://googleapis.github.io/js-genai/release_docs/interfaces/types.GenerateContentConfig.html) · [Open-Meteo weather API](https://open-meteo.com/en/docs) · [Open-Meteo terms](https://open-meteo.com/en/terms)
+
+The optional database regression runs with the standard security suite when `IRL_NOW_TEST_DATABASE_URL` points at an empty local database named `irl_sprint7` or `irl_sprint7_…` on `127.0.0.1` with the app schema and Sprint 7 migration applied. The test creates and cleans up its synthetic rows.
 
 | Command | Purpose / caveat |
 | --- | --- |

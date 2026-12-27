@@ -50,10 +50,11 @@ function filterAi(response: AiSearchResponse, filters: DiscoverFilters, zone: st
   return results;
 }
 
-export function DiscoverWorkspace({ filters: routeFilters, defaultCity, categories, results, canPin, viewerId, mapTtl }: {
+export function DiscoverWorkspace({ filters: routeFilters, defaultCity, categories, results, canPin, viewerId, mapTtl, interests }: {
   filters: DiscoverFilters; defaultCity?: string; categories: { slug: string; name: string }[];
   results: Results | null; canPin: boolean;
   viewerId: string; mapTtl: number;
+  interests: import("@/lib/now-mode").CatalogInterest[];
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -138,11 +139,12 @@ export function DiscoverWorkspace({ filters: routeFilters, defaultCity, categori
     <h1 className="sr-only">Discover</h1>
     <form className={styles.search} role="search" onSubmit={keyword}>
       <button className={styles.icon} type="submit" aria-label="Search by keyword" title="Search by keyword"><Search aria-hidden="true" /></button>
-      <input aria-label="Search people, plans and communities" type="search" placeholder="Find something to do"
+      <input aria-label="Search people, plans and communities" type="search" placeholder="Find something to do" list="discover-interests"
         value={query} maxLength={500} onChange={(event) => setDraft({ base: filters.q, value: event.target.value })} />
       <button className={styles.ai} type="button" aria-label="Run AI Search" aria-pressed={Boolean(aiResponse)} title="Run AI Search"
         disabled={busy} onClick={askAi}><Sparkles aria-hidden="true" /></button>
     </form>
+    <datalist id="discover-interests">{interests.map((item) => <option key={item.id} value={item.name}>{item.aliases.join(", ")}</option>)}</datalist>
     {busy && <p className={styles.message} role="status">Searching with AI…</p>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     {aiResponse && <p className={styles.message} role="status">AI results <button type="button" className={styles.textLink} onClick={clearAi}>Clear AI results</button></p>}

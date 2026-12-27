@@ -299,6 +299,10 @@ export async function editProfileAction(_: FormState, formData: FormData): Promi
   try {
     if (editInterests && (choices.length > 50 || choices.some((id) => !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))
       || await prisma.interests.count({ where: { id: { in: choices } } }) !== choices.length)) return interestError;
+    const favoriteTools = editInterests && formData.get("favorite_fields") === "yes" ? await import("@/server/now-interests") : null;
+    const favorites = favoriteTools ? favoriteTools.readInterestIds(formData.getAll("favorite_interest"), 12) : [];
+    if (!favorites || favorites.some((id) => !choices.includes(id))) return interestError;
+    const saveFavoriteFields = favoriteTools && await favoriteTools.hasNowMode();
     let avatarPayload:
       | {
           path: string;
@@ -384,6 +388,7 @@ export async function editProfileAction(_: FormState, formData: FormData): Promi
       if (editInterests) {
         await tx.user_interests.deleteMany({ where: { user_id: currentUser.id, interest_id: { notIn: choices } } });
         await tx.user_interests.createMany({ data: choices.map((interest_id) => ({ user_id: currentUser.id, interest_id })), skipDuplicates: true });
+        if (saveFavoriteFields) await favoriteTools.saveFavorites(tx, currentUser.id, favorites);
       }
     });
   } catch (error) {

@@ -1,20 +1,29 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { LocationAttribution, LocationPicker } from "@/components/location/location-picker";
 import buttons from "@/components/plans/plans.module.css";
 import styles from "@/components/profile/profile-sprint.module.css";
 import { businessCategories } from "@/lib/business";
+import { businessProfilePhotoTypes, prepareBusinessProfilePhotos } from "@/lib/business-profile-media";
 import { initialInteractionState, type InteractionState } from "@/lib/interaction-state";
 import { deleteBusinessEventAction } from "@/actions/business";
 
 type FormAction = (previous: InteractionState, form: FormData) => Promise<InteractionState>;
 type FormValues = Record<string, string>;
 
-function useBusinessForm(action: FormAction, initial: FormValues) {
+function useBusinessForm(action: FormAction, initial: FormValues, profilePhotos = false) {
   const [values, setValues] = useState(initial);
-  const [photos, setPhotos] = useState<Record<string, File | undefined>>({});
-  const [state, submit, pending] = useActionState(action, initialInteractionState);
+  const [photos, setPhotos] = useState<Record<string, { file: File; preview?: string } | undefined>>({});
+  const [state, submit, pending] = useActionState(async (previous: InteractionState, form: FormData) => {
+    if (profilePhotos) {
+      try { await prepareBusinessProfilePhotos(form); }
+      catch (error) {
+        return { status: "error", message: error instanceof Error ? error.message : "Choose a different image." } as const;
+      }
+    }
+    return action(previous, form);
+  }, initialInteractionState);
   function field(name: string) {
     return { name, value: values[name] ?? "", onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
       setValues((current) => ({ ...current, [name]: event.target.value }));
@@ -23,20 +32,31 @@ function useBusinessForm(action: FormAction, initial: FormValues) {
   function photo(name: string) {
     return { onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
-      setPhotos((current) => ({ ...current, [name]: file }));
+      const selection = file && { file, preview: profilePhotos ? URL.createObjectURL(file) : undefined };
+      setPhotos((current) => ({ ...current, [name]: selection }));
     } };
   }
   function save(form: FormData) {
-    Object.entries(photos).forEach(([name, file]) => { if (file) form.set(name, file); });
+    Object.entries(photos).forEach(([name, selection]) => { if (selection) form.set(name, selection.file); });
     submit(form);
   }
   return { field, photo, save, pending, state, photos };
 }
 
-const imageTypes = "image/jpeg,image/png,image/webp,image/avif";
+function ProfilePhotoPreview({ preview, saved, cover }: { preview?: string; saved?: string; cover?: boolean }) {
+  useEffect(() => {
+    if (preview) return () => URL.revokeObjectURL(preview);
+  }, [preview]);
+  const src = preview || saved;
+  if (!src) return null;
+  return <span className={cover ? styles.cover : styles.avatar}>
+    {/* eslint-disable-next-line @next/next/no-img-element -- Stored or local preview media. */}
+    <img src={src} alt={cover ? "Business banner preview" : "Business logo preview"} />
+  </span>;
+}
 
 export function BusinessProfileForm({ action, initial }: { action: FormAction; initial: FormValues }) {
-  const { field, photo, save, pending, state, photos } = useBusinessForm(action, initial);
+  const { field, photo, save, pending, state, photos } = useBusinessForm(action, initial, true);
   const [address, setAddress] = useState(initial.address ?? "");
   const [receipt, setReceipt] = useState("");
   return <form action={save} className={styles.form}>
@@ -64,11 +84,15 @@ export function BusinessProfileForm({ action, initial }: { action: FormAction; i
           <small className={styles.meta}>Select an address to confirm the location on Discover Map.</small>
           <LocationAttribution />
         </div>
-        <label className={styles.field}>Logo (optional)<input type="file" className={styles.input} accept={imageTypes} {...photo("logo")} />
-          {photos.logo && <span className={styles.meta}>{photos.logo.name}</span>}
+        <label className={styles.field}>Logo (optional)
+          <ProfilePhotoPreview preview={photos.logo?.preview} saved={initial.logo} />
+          <input type="file" className={styles.input} accept={businessProfilePhotoTypes} {...photo("logo")} disabled={pending} />
+          {(photos.logo || initial.logo) && <span className={styles.meta}>{photos.logo?.file.name ?? "Saved logo"}</span>}
         </label>
-        <label className={styles.field}>Cover photo (optional)<input type="file" className={styles.input} accept={imageTypes} {...photo("cover")} />
-          {photos.cover && <span className={styles.meta}>{photos.cover.name}</span>}
+        <label className={styles.field}>Banner (optional)
+          <ProfilePhotoPreview preview={photos.cover?.preview} saved={initial.cover} cover />
+          <input type="file" className={styles.input} accept={businessProfilePhotoTypes} {...photo("cover")} disabled={pending} />
+          {(photos.cover || initial.cover) && <span className={styles.meta}>{photos.cover?.file.name ?? "Saved banner"}</span>}
         </label>
       </section>
     </div>
@@ -91,8 +115,8 @@ export function BusinessEventForm({ action, initial, categories, venue, editing 
           {categories.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         <label className={styles.field}>Description<textarea className={styles.input} {...field("description")} maxLength={2500} /></label>
-        <label className={styles.field}>Cover photo (optional)<input type="file" className={styles.input} accept={imageTypes} {...photo("image")} />
-          {photos.image && <span className={styles.meta}>{photos.image.name}</span>}
+        <label className={styles.field}>Cover photo (optional)<input type="file" className={styles.input} accept={businessProfilePhotoTypes} {...photo("image")} />
+          {photos.image && <span className={styles.meta}>{photos.image.file.name}</span>}
         </label>
       </section>
       <section className={`${styles.panel} ${styles.stack}`}>

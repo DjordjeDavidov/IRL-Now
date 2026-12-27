@@ -23,11 +23,12 @@ export function activityWithHost(data: ActivityData) {
 }
 
 export function publishPlan(data: ActivityData, publicPin?: Coordinates | null, details?: PublicLocationDetails,
-  businessLink?: { business_event_id: string } | { business_id: string }) {
+  businessLink?: { business_event_id: string } | { business_id: string }, interests?: string[]) {
   return prisma.activities.create({
     data: {
       ...activityWithHost(data),
       ...(businessLink && { activity_business_links: { create: businessLink } }),
+      ...(interests?.length && { now_plan_interests: { create: interests.map((interest_id) => ({ interest_id })) } }),
       ...(publicPin && { activity_public_locations: { create: { ...publicPin, ...(details && { location_details: details }) } } }),
       posts: {
         create: {
@@ -61,11 +62,12 @@ export type PlanChanges = {
   image?: { url: string; path: string };
   publicPin?: Coordinates | null;
   locationDetails?: PublicLocationDetails;
+  interests?: string[];
 };
 
 const unavailable = { status: "error", message: "This plan is unavailable for management." } as const;
 
-export async function managePlan(viewerId: string, id: string, changes: PlanChanges | null): Promise<InteractionState> {
+export async function managePlan(viewerId: string, id: string, changes: PlanChanges | "end" | null): Promise<InteractionState> {
   if (!activityIdPattern.test(id)) return unavailable;
 
   try {
@@ -86,7 +88,13 @@ export async function managePlan(viewerId: string, id: string, changes: PlanChan
       });
 
       if (!plan) return unavailable;
-      if (plan.status === "CANCELLED" || plan.status === "COMPLETED" || plan.start_time.getTime() <= Date.now()) {
+      if (plan.status === "CANCELLED" || plan.status === "COMPLETED") return unavailable;
+      if (changes === "end") {
+        if (plan.start_time.getTime() > Date.now()) return { status: "error", message: "The plan hasn't started yet." };
+        await tx.activities.update({ where: { id }, data: { status: "COMPLETED" } });
+        return { status: "success", message: "Plan ended. Plan Chat is now read-only." };
+      }
+      if (changes && plan.start_time.getTime() <= Date.now()) {
         return { status: "error", message: "Only upcoming plans can be changed." };
       }
       if (!changes) {
@@ -97,7 +105,7 @@ export async function managePlan(viewerId: string, id: string, changes: PlanChan
         return { status: "error", message: "Choose a start time in the future." };
       }
 
-      const { image, publicPin, locationDetails, ...fields } = changes;
+      const { image, publicPin, locationDetails, interests, ...fields } = changes;
       if ((image || publicPin) && (plan.invite_visibility !== "PUBLIC" || plan.communities?.visibility === "PRIVATE")) return unavailable;
 
       const capacity = fields.max_participants === undefined ? plan.max_participants : fields.max_participants;
@@ -111,6 +119,10 @@ export async function managePlan(viewerId: string, id: string, changes: PlanChan
         where: { id },
         data: { ...fields, ...cover, status: planCapacityStatus(capacity, count) },
       });
+      if (interests) {
+        const { savePlanInterests } = await import("@/server/now-interests");
+        await savePlanInterests(tx, id, interests);
+      }
       if (publicPin) {
         const details = locationDetails ?? { source: "manual", verification: "host-confirmed" };
         const pin = { ...publicPin, ...(await hasPublicLocationDetails(tx) && { location_details: details }) };
@@ -146,6 +158,8 @@ export async function revalidatePlanSurfaces(id: string) {
   revalidatePath(`/activity/${id}`);
   revalidatePath(`/activity/${id}/manage`);
   revalidatePath(`/activity/${id}/edit`);
+  revalidatePath(`/chats/plan/${id}`);
+  revalidatePath("/now");
   revalidatePath("/communities/[slug]", "page");
   revalidatePath("/profile/[username]", "page");
   revalidatePath("/posts/[id]", "page");

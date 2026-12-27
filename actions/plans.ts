@@ -14,6 +14,14 @@ import { managePlan, publishPlan, revalidatePlanSurfaces } from "@/server/plan-m
 import { activityIdPattern, hostPlanWhere } from "@/server/plan-queries";
 import { uploadImage } from "@/server/storage";
 
+async function planInterests(form: FormData) {
+  if (form.get("plan_interest_fields") !== "yes") return undefined;
+  const { hasNowMode, readInterestIds } = await import("@/server/now-interests");
+  const ids = readInterestIds(form.getAll("plan_interest"), 8);
+  if (!ids || ids.length && await prisma.interests.count({ where: { id: { in: ids } } }) !== ids.length) return null;
+  return await hasNowMode() ? ids : undefined;
+}
+
 function readPlanFields(form: FormData): PlanFormValues {
   const get = (key: string) => {
     const value = form.get(key);
@@ -68,6 +76,8 @@ export async function publishPlanAction(_: PlanFormState, form: FormData): Promi
 
   let id: string;
   try {
+    const interests = await planInterests(form);
+    if (interests === null) return { message: "Choose up to eight interests from the catalog." };
     const category = await prisma.activity_categories.findUnique({ where: { id: values.categoryId }, select: { id: true } });
     if (!category) return { errors: { categoryId: "Choose an available category." }, message: "Check the category." };
 
@@ -101,7 +111,7 @@ export async function publishPlanAction(_: PlanFormState, form: FormData): Promi
       image_url: cover?.url,
       image_path: cover?.path,
     }, pin.point, pin.details ?? (pin.point && await hasPublicLocationDetails()
-      ? { source: "manual", verification: "host-confirmed" } : undefined), event ? { business_event_id: event.id } : businessVenue ? { business_id: businessVenue.id } : undefined);
+      ? { source: "manual", verification: "host-confirmed" } : undefined), event ? { business_event_id: event.id } : businessVenue ? { business_id: businessVenue.id } : undefined, interests);
     id = plan.id;
   } catch {
     return { message: "Could not publish the plan. Check the connection or try again." };
@@ -118,6 +128,8 @@ export async function editPlanAction(id: string, _: PlanFormState, form: FormDat
   if (!values || Object.keys(errors).length || !startsAt) return { errors, message: "Check the highlighted fields." };
 
   try {
+    const interests = await planInterests(form);
+    if (interests === null) return { message: "Choose up to eight interests from the catalog." };
     const plan = await prisma.activities.findFirst({
       where: { ...hostPlanWhere(viewer.id, id), status: { in: ["OPEN", "FULL"] }, start_time: { gt: new Date() } },
       select: { city: true, country: true, location_text: true, invite_visibility: true, communities: { select: { visibility: true } } },
@@ -150,6 +162,7 @@ export async function editPlanAction(id: string, _: PlanFormState, form: FormDat
       image: cover,
       publicPin: pin.point,
       locationDetails: pin.details,
+      interests,
     });
     if (result.status !== "success") return { message: result.message };
   } catch {
@@ -164,6 +177,14 @@ export async function cancelPlanAction(_: InteractionState, form: FormData): Pro
   const viewer = await getCurrentUserOrRedirect();
   const activityId = String(form.get("activityId") ?? "");
   const result = await managePlan(viewer.id, activityId, null);
+  if (result.status === "success") await revalidatePlanSurfaces(activityId);
+  return result;
+}
+
+export async function endPlanAction(_: InteractionState, form: FormData): Promise<InteractionState> {
+  const viewer = await getCurrentUserOrRedirect();
+  const activityId = String(form.get("activityId") ?? "");
+  const result = await managePlan(viewer.id, activityId, "end");
   if (result.status === "success") await revalidatePlanSurfaces(activityId);
   return result;
 }

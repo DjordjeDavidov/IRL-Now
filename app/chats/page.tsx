@@ -1,20 +1,10 @@
-import { toNavbarUser } from "@/lib/user-projections";
-import { logoutAction } from "@/actions/feed";
-import { Navbar } from "@/components/navbar";
+import { ChatShell } from "@/components/chat/chat-shell";
 import { getCurrentUserOrRedirect } from "@/server/auth";
-import { getUnifiedChatsData } from "@/server/queries";
+import { getUnifiedChatsData } from "@/server/chat-queries";
 import { ChatsPageContent } from "./chats-page-content";
 
 export default async function ChatsPage() {
-  const currentUser = await getCurrentUserOrRedirect();
-  const chats = await getUnifiedChatsData(currentUser.id);
-
-  return (
-    <div className="h-screen flex flex-col overflow-hidden">
-      <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
-      <div className="flex-1 min-h-0 overflow-hidden">
-        <ChatsPageContent chats={chats.filter((chat): chat is NonNullable<typeof chat> => chat !== null)} currentUserId={currentUser.id} />
-      </div>
-    </div>
-  );
+  const viewer = await getCurrentUserOrRedirect();
+  const chats = await getUnifiedChatsData(viewer.id);
+  return <ChatShell viewerId={viewer.id}><ChatsPageContent chats={chats} viewerId={viewer.id} /></ChatShell>;
 }

@@ -36,6 +36,9 @@ model activities {
   reports               reports[]
   activity_public_locations activity_public_locations?
   activity_business_links activity_business_links?
+  plan_chat_messages      plan_chat_messages[]
+  plan_chat_reads         plan_chat_reads[]
+  now_plan_interests     now_plan_interests[]
 
   @@index([category_id], map: "idx_activities_category_id")
   @@index([city], map: "idx_activities_city")
@@ -44,6 +47,30 @@ model activities {
   @@index([invite_visibility], map: "idx_activities_invite_visibility")
   @@index([start_time], map: "idx_activities_start_time")
   @@index([status], map: "idx_activities_status")
+}
+
+model plan_chat_messages {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  activity_id String     @db.Uuid
+  sender_id   String     @db.Uuid
+  message     String
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  activity    activities @relation(fields: [activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sender      users      @relation(fields: [sender_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([activity_id, created_at(sort: Desc), id], map: "idx_plan_chat_messages_activity_time")
+  @@index([sender_id], map: "idx_plan_chat_messages_sender_id")
+}
+
+model plan_chat_reads {
+  activity_id  String     @db.Uuid
+  user_id      String     @db.Uuid
+  last_read_at DateTime   @db.Timestamptz(6)
+  activity     activities @relation(fields: [activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user         users      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([activity_id, user_id])
+  @@index([user_id], map: "idx_plan_chat_reads_user_id")
 }
 
 model activity_public_locations {
@@ -207,6 +234,9 @@ model interests {
   created_at          DateTime              @default(now()) @db.Timestamptz(6)
   community_interests community_interests[]
   user_interests      user_interests[]
+  now_catalog         now_interest_catalog?
+  now_plan_links      now_plan_interests[]
+  now_groups          now_groups[]
 }
 
 model languages {
@@ -452,6 +482,7 @@ model user_interests {
   interests   interests @relation(fields: [interest_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users       users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  now_favorite now_interest_favorites?
   @@id([user_id, interest_id])
 }
 
@@ -474,6 +505,12 @@ model user_vibe_tags {
 }
 
 model users {
+  now_availability now_availability?
+  now_memberships now_group_members[]
+  now_messages now_group_messages[]
+  now_suggestions now_interest_suggestions[]
+  plan_chat_messages plan_chat_messages[]
+  plan_chat_reads plan_chat_reads[]
   onboarding_states onboarding_states?
   business_access business_access[] @relation("business_access_member")
   business_invites business_access[] @relation("business_access_inviter")
@@ -528,6 +565,108 @@ model users {
   @@index([verification_status], map: "idx_users_verification_status")
 }
 
+model now_interest_catalog {
+  interest_id String @id @db.Uuid
+  key String @db.VarChar(120)
+  categories String[]
+  aliases String[]
+  specific Boolean
+  interest interests @relation(fields: [interest_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([key])
+}
+
+model now_interest_favorites {
+  user_id String @db.Uuid
+  interest_id String @db.Uuid
+  selection user_interests @relation(fields: [user_id, interest_id], references: [user_id, interest_id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([user_id, interest_id])
+}
+
+model now_interest_suggestions {
+  normalized String @id @db.VarChar(80)
+  label String @db.VarChar(80)
+  proposed_by String @db.Uuid
+  proposed_at DateTime @default(now()) @db.Timestamptz(6)
+  author users @relation(fields: [proposed_by], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([proposed_by, proposed_at])
+}
+
+model now_plan_interests {
+  activity_id String @db.Uuid
+  interest_id String @db.Uuid
+  activity activities @relation(fields: [activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  interest interests @relation(fields: [interest_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([activity_id, interest_id])
+  @@index([interest_id])
+}
+
+model now_availability {
+  user_id String @id @db.Uuid
+  expires_at DateTime @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  evaluated_at DateTime? @db.Timestamptz(6)
+  mode String @db.VarChar(10)
+  city String @db.VarChar(90)
+  area String @db.VarChar(80)
+  travel_km Int
+  setting String @db.VarChar(10)
+  free_only Boolean
+  use_profile Boolean
+  interest_ids String[] @db.Uuid
+  user users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([expires_at])
+  @@index([evaluated_at, updated_at, user_id])
+}
+
+model now_groups {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  interest_id String @db.Uuid
+  interest_key String @db.VarChar(120)
+  mode String @db.VarChar(10)
+  city String @db.VarChar(90)
+  area String @db.VarChar(80)
+  setting String @db.VarChar(10)
+  status String @default("RECRUITING") @db.VarChar(12)
+  capacity Int
+  starts_at DateTime @db.Timestamptz(6)
+  ends_at DateTime @db.Timestamptz(6)
+  chat_opened_at DateTime? @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  decision String? @db.VarChar(500)
+  interest interests @relation(fields: [interest_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members now_group_members[]
+  messages now_group_messages[]
+  @@index([status, starts_at, id])
+  @@index([interest_key, mode, city, status, starts_at])
+}
+
+model now_group_members {
+  group_id String @db.Uuid
+  user_id String @db.Uuid
+  state String @default("INVITED") @db.VarChar(10)
+  offered_until DateTime @db.Timestamptz(6)
+  accepted_at DateTime? @db.Timestamptz(6)
+  last_read_at DateTime? @db.Timestamptz(6)
+  catch_up Json?
+  group now_groups @relation(fields: [group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([group_id, user_id])
+  @@index([user_id, state, offered_until])
+  @@index([group_id, state, offered_until])
+}
+
+model now_group_messages {
+  id String @id @db.Uuid
+  group_id String @db.Uuid
+  sender_id String @db.Uuid
+  body String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  group now_groups @relation(fields: [group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sender users @relation(fields: [sender_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([group_id, created_at, id])
+  @@index([sender_id])
+}
+
 model verification_requests {
   id                                             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   user_id                                        String              @db.Uuid
@@ -578,6 +717,9 @@ enum notification_type {
   VERIFICATION_UPDATED
   REPORT_UPDATED
   FOLLOWED
+  MEETUP_FEEDBACK_REQUEST
+  CONNECTION_REQUESTED
+  CONNECTION_ACCEPTED
 }
 
 enum invite_visibility {

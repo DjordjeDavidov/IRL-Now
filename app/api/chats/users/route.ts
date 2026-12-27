@@ -10,12 +10,14 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const query = searchParams.get("q") ?? "";
+  const query = (searchParams.get("q") ?? "").trim().slice(0, 80);
 
   try {
     const users = await searchDirectMessageUsers(currentUserId, query);
 
-    return NextResponse.json({ users });
+    return NextResponse.json({ users: users.map(({ id, username, name, avatarUrl }) => ({ id, username, name, avatarUrl })) }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch {
     return NextResponse.json({ error: "Unable to search users." }, { status: 500 });
   }

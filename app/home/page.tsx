@@ -14,6 +14,7 @@ import { HomePlaceholder } from "@/components/home/home-placeholder";
 import { PostCard } from "@/components/post-card";
 import brand from "@/components/landing/landing.module.css";
 import styles from "@/components/home/home.module.css";
+import { HomeAvailability } from "@/components/now/home-availability";
 import { MatchBadge } from "@/components/match-badge";
 import { getConnectionStates } from "@/server/connections";
 import { formatHomeActivityTime, parseHomeFeedTab, type HomeFeedTab } from "@/lib/home-feed";
@@ -21,6 +22,7 @@ import { mapPostRecordToPost } from "@/lib/post-mappers";
 import { formatDistanceToNow } from "@/lib/utils";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { signedInDestination } from "@/server/onboarding";
+import { readNowAvailability } from "@/server/now-view";
 import {
   getHomeCommunities, getHomeContext, getHomeNearby, getHomePeople, getHomePlans, getHomePosts, type HomeActivity,
 } from "@/server/queries";
@@ -195,10 +197,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <ApplicationNavigation viewerId={viewer.id} logoutAction={logoutAction} />
         <main id="home-feed" className={styles.main}>
           <h1 className="sr-only">Home</h1>
-          <nav className={styles.tabs} aria-label="Home feed">
-            <Link href="/home" aria-current={tab === "for-you" ? "page" : undefined} scroll={false}>For you</Link>
-            <Link href="/home?tab=following" aria-current={tab === "following" ? "page" : undefined} scroll={false}>Following</Link>
-          </nav>
+          <div className={styles.feedToolbar}>
+            <nav className={styles.tabs} aria-label="Home feed">
+              <Link href="/home" aria-current={tab === "for-you" ? "page" : undefined} scroll={false}>For you</Link>
+              <Link href="/home?tab=following" aria-current={tab === "following" ? "page" : undefined} scroll={false}>Following</Link>
+            </nav>
+            <Suspense><AvailabilityEntry viewer={viewer.id} profileCity={viewer.profile.city} /></Suspense>
+          </div>
           <div className={styles.compactPlans}>{planPanel}</div>
           <Suspense fallback={<HomePlaceholder label="Loading nearby activities" />}>
             <Nearby context={context} viewerId={viewer.id} now={now} />
@@ -221,4 +226,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       </div>
     </div>
   );
+}
+
+async function AvailabilityEntry({ viewer, profileCity }: { viewer: string; profileCity: string | null }) {
+  const data = await loadSection(() => readNowAvailability(viewer));
+  return <HomeAvailability data={data ?? { active: false, ready: false, availability: null }} profileCity={profileCity} />;
 }

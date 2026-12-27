@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { availableUserWhere } from "@/server/content-access";
+import { availableUserWhere, visibleProfileWhere } from "@/server/content-access";
 
 export async function hasBusinessAccessTables() {
   const [row] = await prisma.$queryRaw<{ ready: boolean }[]>`
@@ -43,15 +43,42 @@ export async function getBusinessAccess(viewerId: string, businessId: string) {
   });
 }
 
-export function getBusinessInvites(viewerId: string) {
-  return prisma.business_access.findMany({
+export async function getBusinessInvites(viewerId: string) {
+  if (!await hasBusinessAccessTables()) return [];
+  const invitations = await prisma.business_access.findMany({
     where: {
       user_id: viewerId, accepted_at: null,
+      role: { in: ["OWNER", "MANAGER"] },
+      member: { is: { status: "ACTIVE", profiles: { isNot: null } } },
       business: { is: { owner: { is: availableUserWhere(viewerId) } } },
     },
     select: { business_id: true, role: true, business: { select: { name: true, owner_id: true } }, inviter_id: true },
     orderBy: { issued_at: "desc" },
   });
+  return invitations.filter(({ business, inviter_id }) => business.owner_id === inviter_id)
+    .map(({ business_id, business, role }) => ({ businessId: business_id, name: business.name, role }));
+}
+
+export async function searchBusinessInviteCandidates(ownerId: string, businessId: string, input: string) {
+  const text = input.trim();
+  const usernameOnly = text.startsWith("@");
+  const query = (usernameOnly ? text.slice(1) : text).trim().toLowerCase();
+  if (query.length < 2 || query.length > 80 || !await hasBusinessAccessTables()) return [];
+  if (!await prisma.business_profiles.count({ where: { id: businessId, ...businessInviterWhere(ownerId) } })) return [];
+
+  const visible = { ...visibleProfileWhere(ownerId), id: { not: ownerId } };
+  const select = { username: true, profiles: { select: { full_name: true, avatar_url: true } } } as const;
+  const exact = await prisma.users.findFirst({ where: { ...visible, username: query }, select });
+  const literal = query.replace(/[\\%_]/g, "\\$&");
+  const matches: Prisma.usersWhereInput[] = [{ username: { startsWith: literal } }];
+  if (!usernameOnly) matches.push({ profiles: { is: { full_name: { contains: literal, mode: "insensitive" } } } });
+  const remaining = await prisma.users.findMany({
+    where: { ...visible, AND: [{ OR: matches }, ...(exact ? [{ username: { not: exact.username } }] : [])] },
+    select, orderBy: { username: "asc" }, take: exact ? 6 : 7,
+  });
+  return (exact ? [exact, ...remaining] : remaining).map(({ username, profiles }) => ({
+    username, name: profiles?.full_name || username, avatarUrl: profiles?.avatar_url ?? null,
+  }));
 }
 
 export async function sendBusinessInvite(ownerId: string, businessId: string, username: string, role: "MANAGER" | "OWNER") {

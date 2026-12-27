@@ -2,6 +2,7 @@ import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
 import { visibleProfileWhere } from "@/server/content-access";
 import { Prisma } from "@/lib/prisma-generated";
 import { prisma } from "@/lib/prisma";
+import { directChatWhere } from "@/server/chat-access";
 import {
   ensureCommunityMemberLastReadAtColumn,
   ensureDirectMessageImageColumns,
@@ -134,8 +135,6 @@ async function assertDirectConversationTarget(
 export async function getOrCreateDirectConversation(currentUserId: string, targetUserId: string) {
   return prisma.$transaction(async (tx) => {
     await assertDirectConversationTarget(currentUserId, targetUserId, tx);
-    await ensureDirectThreadHiddenAtColumn();
-
     const conversationKey = [currentUserId, targetUserId].sort().join(":");
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${conversationKey}))`;
 
@@ -372,34 +371,25 @@ export async function ensureDirectMessageMediaSupport() {
 }
 
 export async function blockDirectMessageUser(currentUserId: string, threadId: string) {
-  const access = await assertDirectMessageThreadCanSend(currentUserId, threadId);
-
-  await prisma.blocks.upsert({
-    where: {
-      blocker_id_blocked_id: {
-        blocker_id: currentUserId,
-        blocked_id: access.otherParticipantId,
-      },
-    },
-    update: {},
-    create: {
-      blocker_id: currentUserId,
-      blocked_id: access.otherParticipantId,
-    },
+  const thread = await prisma.direct_message_threads.findFirst({
+    where: { id: threadId, AND: [directChatWhere(currentUserId)] },
+    select: { participants: { select: { user_id: true } } },
   });
+  const peer = thread?.participants.find((member) => member.user_id !== currentUserId);
+  if (!peer || thread?.participants.length !== 2) throw new Error("Chat unavailable.");
+  await prisma.blocks.createMany({ data: [{ blocker_id: currentUserId, blocked_id: peer.user_id }], skipDuplicates: true });
 }
 
 export async function hideDirectMessageThread(currentUserId: string, threadId: string) {
-  await assertDirectMessageThreadAccess(currentUserId, threadId);
-  await ensureDirectThreadHiddenAtColumn();
-
-  await prisma.direct_message_thread_participants.updateMany({
+  const result = await prisma.direct_message_thread_participants.updateMany({
     where: {
       thread_id: threadId,
       user_id: currentUserId,
+      direct_message_threads: { is: directChatWhere(currentUserId) },
     },
     data: {
       hidden_at: new Date(),
     },
   });
+  if (!result.count) throw new Error("Chat unavailable.");
 }

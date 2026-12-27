@@ -14,7 +14,7 @@ export type SharedMediaItem = {
 };
 
 export type ChatDetailsData = {
-  type: "dm" | "community";
+  type: import("@/lib/chat").ChatKind;
   title: string;
   description?: string;
   memberCount?: number;
@@ -45,6 +45,7 @@ export type ChatDetailsData = {
 type Props = {
   data: ChatDetailsData;
   detailsActionPending?: boolean;
+  error?: string;
   onClose: () => void;
   onBlockChat?: () => void;
   onDeleteChat?: () => void;
@@ -54,6 +55,7 @@ type Props = {
 export function ChatDetailsPanel({
   data,
   detailsActionPending = false,
+  error,
   onClose,
   onBlockChat,
   onDeleteChat,
@@ -72,11 +74,13 @@ export function ChatDetailsPanel({
           className="rounded-lg p-1 transition-colors hover:bg-white/[0.04]"
           onClick={onClose}
           type="button"
+          aria-label="Close conversation details"
         >
           <X className="h-5 w-5 text-slate-400" />
         </button>
       </div>
 
+      {error && <p role="alert" className="p-3 text-sm">{error}</p>}
       <div className="chat-details flex-1 min-h-0 overflow-y-auto">
         {data.sharedMedia && data.sharedMedia.length > 0 ? (
           <div className="border-b border-white/8 p-6">

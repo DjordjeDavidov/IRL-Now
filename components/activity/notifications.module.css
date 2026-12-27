@@ -1,0 +1,27 @@
+.page { width: min(100%, 51rem); margin-inline: auto; display: grid; gap: .9rem; }
+.header, .actions, .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.header { justify-content: space-between; border-bottom: 1px solid var(--irl-border); padding-block: .55rem .7rem; }
+.header h1 { font-size: clamp(1.45rem, 4vw, 2.1rem); letter-spacing: -.04em; font-weight: 780; }
+.header button:disabled { opacity: .55; cursor: default; }
+.filters button { min-height: 42px; padding-inline: 1rem; border: 1px solid var(--irl-border); border-radius: .65rem; font-weight: 650; }
+.filters button[aria-pressed="true"] { background: var(--irl-primary-subtle); color: var(--irl-primary); }
+.page h2 { font-size: 1.06rem; margin-bottom: .45rem; font-weight: 750; }
+.rows { display: grid; gap: .3rem; }
+.row { display: flex; align-items: center; min-height: 58px; border-bottom: 1px solid var(--irl-border); border-radius: .65rem; padding: .2rem; }
+.row[data-unread="true"] { background: var(--irl-primary-subtle); }
+.rowContent { flex: 1; min-width: 0; min-height: 54px; display: flex; align-items: center; gap: clamp(.3rem, 2vw, .7rem); padding: .35rem; border-radius: .45rem; }
+.rowContent:is(a):hover, .rowAction:hover { background: var(--irl-subtle); }
+.rowContent time { color: var(--irl-muted); font-size: .72rem; max-width: 5rem; }
+.rowContent svg, .rowAction svg { width: .95rem; flex: none; }
+.rowAction { flex: none; width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: .5rem; color: var(--irl-muted); }
+.copy { min-width: 0; flex: 1; display: grid; gap: .2rem; font-size: .9rem; overflow-wrap: anywhere; }
+.copy small, .empty { color: var(--irl-muted); }
+.placeholder { flex: none; display: grid; place-items: center; width: 2.8rem; aspect-ratio: 1; background: var(--irl-subtle); border-radius: 50%; color: var(--irl-primary); }
+.empty { padding: 1rem .2rem; }
+.error { color: var(--irl-error); }
+.page :is(a,button):focus-visible { outline: 2px solid var(--irl-primary); outline-offset: 2px; }
+@media (max-width: 26rem) {
+  .rowContent > svg { display: none; }
+  .rowContent time { max-width: 2.8rem; }
+  .rowContent > span:first-child { width: 2rem; }
+}

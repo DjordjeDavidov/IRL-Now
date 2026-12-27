@@ -181,6 +181,7 @@ function scoreRelationship(viewer: MatchableUser, candidate: MatchableUser) {
 export function calculateUserMatchScore(
   viewer: MatchableUser,
   candidate: MatchableUser,
+  catalog?: ReadonlyMap<string, { key: string; specific: boolean }>,
 ): UserMatchResult {
   const viewerInterestIds = uniqueNormalized(viewer.interestIds);
   const candidateInterestIds = uniqueNormalized(candidate.interestIds);
@@ -229,12 +230,23 @@ export function calculateUserMatchScore(
   const candidateFollowsViewer = viewer.followerIds.includes(candidate.id);
   const followsEitherWay = viewerFollowsCandidate || candidateFollowsViewer;
   const isMutualFollow = viewerFollowsCandidate && candidateFollowsViewer;
+  function weightedInterests(ids: string[]) {
+    return new Map(ids.map((id) => {
+      const entry = catalog?.get(id);
+      return [entry?.key ?? id, entry?.specific ? 5 : 1] as const;
+    }));
+  }
+  const left = weightedInterests(viewerInterestIds);
+  const right = weightedInterests(candidateInterestIds);
+  const intersection = [...left].reduce((sum, [key, weight]) => sum + Math.min(weight, right.get(key) ?? 0), 0);
+  const total = [...left.values(), ...right.values()].reduce<number>((sum, weight) => sum + weight, 0);
+  const interestScore = catalog ? (total ? (2 * intersection / Math.max(total, 10)) : 0) : diceSimilarity(viewerInterestIds, candidateInterestIds);
 
   const weightedScore =
     diceSimilarity(viewerCommunityIds, candidateCommunityIds) * MATCH_WEIGHTS.communities +
     diceSimilarity(viewerCommunityCategoryKeys, candidateCommunityCategoryKeys) *
       MATCH_WEIGHTS.communityCategories +
-    diceSimilarity(viewerInterestIds, candidateInterestIds) * MATCH_WEIGHTS.interests +
+    interestScore * MATCH_WEIGHTS.interests +
     diceSimilarity(viewerVibeTagIds, candidateVibeTagIds) * MATCH_WEIGHTS.vibeTags +
     diceSimilarity(viewerActivityCategoryIds, candidateActivityCategoryIds) *
       MATCH_WEIGHTS.activityPreferences +

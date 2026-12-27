@@ -28,6 +28,7 @@ export async function connectionAction(_: InteractionState, form: FormData): Pro
     return { status: "error", message: "Could not update the connection. Try again." };
   }
   revalidatePath("/profile", "layout");
+  revalidatePath("/activity");
   revalidatePath("/home");
   revalidatePath("/explore");
   return { status: "success", message: operation === "request" ? "Request sent." : "Connection updated." };

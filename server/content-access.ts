@@ -77,3 +77,13 @@ export function visiblePostWhere(viewerId: string, extra: Prisma.postsWhereInput
     ],
   };
 }
+
+export function visibleNotificationWhere(viewerId: string): Prisma.notificationsWhereInput {
+  return { user_id: viewerId, AND: [
+    { OR: [{ actor_id: null }, { users_notifications_actor_idTousers: { is: visibleProfileWhere(viewerId) } }] },
+    { OR: [{ related_user_id: null }, { users_notifications_related_user_idTousers: { is: visibleProfileWhere(viewerId) } }] },
+    { OR: [{ related_post_id: null }, { posts: { is: visiblePostWhere(viewerId) } }] },
+    { OR: [{ related_community_id: null }, { communities: { is: visibleCommunityWhere(viewerId) } }] },
+    { OR: [{ related_activity_id: null }, { activities: { is: visibleActivityWhere(viewerId) } }] },
+  ] };
+}

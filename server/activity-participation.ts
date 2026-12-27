@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { visibleActivityWhere } from "@/server/content-access";
 import type { InteractionState } from "@/lib/interaction-state";
+import { conflictsWithNowGroup } from "@/server/now-commitments";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -42,6 +43,9 @@ export async function changeActivityParticipation(
         }
         if (activity.status === "FULL" || (activity.max_participants !== null && count >= activity.max_participants)) {
           return { status: "error", message: "This plan is already full." };
+        }
+        if (await conflictsWithNowGroup(tx, viewerId, activity.start_time)) {
+          return { status: "error", message: "This overlaps a Smart Invite you already accepted." };
         }
         await tx.activity_participants.create({ data: { activity_id: activityId, user_id: viewerId } });
         if (activity.max_participants !== null && count + 1 >= activity.max_participants) {

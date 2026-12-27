@@ -29,7 +29,7 @@ export const businessLocation = z.object({
 });
 
 export const onboardingDraft = z.object({
-  identity: personalIdentity.optional(), avatar: photo.optional(), interests: personalInterests.optional(),
+  identity: personalIdentity.optional(), avatar: photo.optional(), interests: personalInterests.optional(), favorites: z.array(z.uuid()).max(12).optional(),
   city: personalLocation.optional(), visibility: personalVisibility.optional(),
   business: businessBasics.optional(), logo: photo.optional(), cover: photo.optional(), venue: businessLocation.optional(),
 });

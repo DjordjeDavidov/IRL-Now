@@ -159,6 +159,29 @@ Home inherits the Electric Iris neutral surfaces, Inter, and the existing wordma
 - Business onboarding uses business details and images, a confirmed public venue, and a dedicated contact and updates step. The sign-in email stays in account settings. The public contact email uses the existing business contact field, and the update preference is private. The business workspace uses compact branded navigation without requiring a personal profile.
 - Used `IRL Now onboarding flow` and `Responsive interest selection board`. The four other requested boards were unavailable in the local design folder. Business screens reuse the approved application panels and controls.
 
+## Sprint 6 business account review
+
+- The business dashboard uses the shared Electric Iris surface, Inter, existing plan buttons and responsive panels. A logo and optional banner identify the profile. Shortcuts wrap to available width and open real event, public profile, edit and team sections. Owners see sent invitations separately from accepted managers. Empty event, team and invitation sections describe the actual state.
+- Business onboarding and Edit Business Profile show selected or saved images. The editor previews both the logo and banner when reopened. Oversized selections are resized before the save request, with an inline error if the browser cannot prepare an image. A successful replacement uses a new public image URL.
+- Team autocomplete shows the avatar, display name and @username. It supports arrows, Enter and Escape and announces loading, empty and unavailable states. Only visible personal profiles appear in suggestions. An exact username can still be entered for the existing invitation flow.
+- Pending manager and ownership invitations share one card between Notifications and Business Management. Cards show the business and requested role, offer Accept and Decline, and confirm ownership transfers. The navigation indicator distinguishes pending invitations from unread activity. Pending invitations remain actionable until accepted, declined or cancelled.
+
+## Sprint 6 inbox, conversations and notifications
+
+- Inbox uses the shared application navigation and Electric Iris tokens. A searchable conversation list and All, Direct and Groups filters sit beside the open conversation from tablet widths. Phones show the list or conversation with a Back to Inbox control. Preview and unread indicators represent stored messages.
+- Direct and community chat reuse the timeline, compact composer and conversation details. Incoming bubbles use a neutral surface and outgoing bubbles use the Iris tint. Failed sends retain the draft and related reply or attachment and expose a Retry action. Direct chat uses the existing profile destination when visible. Community chat links to the community and its next eligible plan. Plan chat links to the original plan and uses the confirmed Going count.
+- Shared plan links render a card only for viewers authorized to open the plan. Plan chat uses text and plan links. Community attachments and per-room mute controls in the reference boards have no supported backend in this iteration. Direct image uploads use an authorized private endpoint when storage is configured.
+- Notifications use All and Unread filters, Today and Earlier groups and explicit read and dismiss controls. Opening the center keeps unread records unread. Actionable business invitations reuse the existing card and stay visible until resolved.
+- References reviewed were the five local Inbox, private chat, Karting Crew community chat, Karting night plan chat and Notifications boards. Runtime browser review remains pending.
+
+## Sprint 7 IRL Now Mode
+
+- The Home feed toolbar has the compact Electric Iris entry for IRL Now. It opens an availability bottom sheet on phones and a dialog on wider screens. The Home control shows remaining availability during an active session. Discover uses its existing navigation. The panel links to the dedicated Now page for plans and Smart Invites. Both views share the availability form and the application’s Light, Dark and System themes.
+- Personal Onboarding, Edit Profile, Now and the Plan wizard reuse the same searchable catalog. The picker groups categories, displays the selected interests, and uses labelled pressed states for optional favorites. Discover uses the same names and aliases for keyword search and suggestions. Onboarding shows popular interests first.
+- Smart Invite cards distinguish accepted people, target capacity, open seats and recruitment status. Accept, Skip and Leave have explicit labels. Starting, closing, ending and cancelling have confirmation. Notifications display pending Smart Invites alongside existing business invitations.
+- Smart groups use the shared conversation timeline and composer. Group context contains the start, location at area level or online, current roster, pinned decision and the joining member's private catch-up. Ordinary Plan Chat stays writable through scheduled start with explicit host end and cancellation controls available from Manage plan.
+- The written Sprint 7 brief and existing Electric Iris system guided this implementation. The local design folder had no clearly identified Sprint 7 boards. Viewport, theme and screenshot review remain open.
+
 ## Legacy authenticated implementation
 
 `app/globals.css` currently defines a legacy dark palette: primary `#4f46e5`, accent `#22c55e`, background `#0b1020`, surface `#12182b`, card `#172036`, border `#26314f`, primary text `#f8fafc`, secondary text `#94a3b8`, danger `#ef4444`. It also uses glass panels, glows, gradients and particles that differ from the approved direction.

@@ -13,6 +13,7 @@ import { getCurrentUserOrRedirect } from "@/server/auth";
 import { businessEventHref } from "@/lib/business";
 import { findPlanBusinessLink } from "@/server/business";
 import { getPlan } from "@/server/plan-queries";
+import { hasPlanChat } from "@/server/chat-access";
 import { getPublicPlanLocation } from "@/server/public-location-query";
 import { LocationActions } from "@/components/location/location-actions";
 import { discoverHref, readDiscoverFilters } from "@/lib/discover";
@@ -38,6 +39,7 @@ export default async function ActivityDetailPage({ params, searchParams }: {
   const capacity = activity.max_participants;
   const state = planState(activity.status, activity.start_time, count, capacity, new Date());
   const closed = state === "cancelled" || state === "ended";
+  const showPlanChat = (joined || host) && await hasPlanChat();
   const spots = planSpotsLeft(capacity, count);
   const post = activity.posts[0];
   const destination = `/activity/${id}`;
@@ -91,6 +93,8 @@ export default async function ActivityDetailPage({ params, searchParams }: {
             {post && !closed && <PlanSave postId={post.id} saved={post.post_saves.length > 0} action={toggleSaveAction} />}
             <PlanShare path={destination} />
           </div>
+          {closed && host && (activity.status === "OPEN" || activity.status === "FULL") && <Link href={`${destination}/manage`} className={styles.secondary}><Settings aria-hidden="true" />Manage plan</Link>}
+          {showPlanChat && <Link className={styles.secondary} href={`/chats/plan/${id}`}><MessageCircle aria-hidden="true" />Plan chat</Link>}
           {(joined || host) && !closed && activity.communityChat && (
             <Link className={styles.secondary} href={activity.communityChat}><MessageCircle aria-hidden="true" />Community chat</Link>
           )}

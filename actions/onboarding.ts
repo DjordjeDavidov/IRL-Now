@@ -12,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 import type { FormState } from "@/lib/validation";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { confirmedBusinessLocation } from "@/server/business-location";
-import { uploadBusinessPhoto } from "@/server/business-media";
+import { uploadBusinessPhoto, uploadBusinessProfilePhotos } from "@/server/business-media";
 import { invalidateDiscoverMap } from "@/server/discover-map-invalidation";
 import { checkCityInput } from "@/server/location-service";
 import { hasOnboardingStorage, readOnboarding } from "@/server/onboarding";
@@ -78,7 +78,11 @@ async function personalCheckpoint(userId: string, step: number, form: FormData, 
     if (!parsed.success || await prisma.interests.count({ where: { id: { in: parsed.data } } }) !== parsed.data.length) {
       return { error: "Choose up to 50 interests from the list." };
     }
-    return { draft: { ...draft, interests: parsed.data } };
+    const favorites = form.get("favorite_fields") === "yes"
+      ? (await import("@/server/now-interests")).readInterestIds(form.getAll("favorite_interest"), 12)
+      : draft.favorites?.filter((id) => parsed.data.includes(id));
+    if (favorites === null || favorites?.some((id) => !parsed.data.includes(id))) return { error: "Choose up to 12 favorites from your selected interests." };
+    return { draft: { ...draft, interests: parsed.data, favorites } };
   }
   if (step === 4) {
     const parsed = personalLocation.safeParse({ city: text(form, "city"), country: text(form, "country") });
@@ -95,10 +99,7 @@ async function businessCheckpoint(userId: string, step: number, form: FormData, 
     const parsed = businessBasics.safeParse({ name: text(form, "name"), category: text(form, "category"), description: text(form, "description") });
     if (!parsed.success) return { error: "Enter a business name, category and description." };
     const mediaId = randomUUID();
-    const [logo, cover] = await Promise.all([
-      uploadBusinessPhoto(form.get("logo"), mediaId, "avatar"),
-      uploadBusinessPhoto(form.get("cover"), mediaId, "cover"),
-    ]);
+    const { logo, cover } = await uploadBusinessProfilePhotos(form, mediaId);
     if (!logo && !draft.logo) return { error: "Choose a logo for your business." };
     return { draft: { ...draft, business: parsed.data, logo: logo ?? draft.logo, cover: cover ?? draft.cover } };
   }
@@ -118,6 +119,8 @@ async function completePersonal(userId: string, version: number, draft: Onboardi
   const { identity, interests, city, avatar } = draft;
   if (!privacy.success) return formError("Choose who can see your profile.");
   if (!identity || !interests || !city) return formError("Complete the earlier steps before finishing.");
+  const favoriteTools = draft.favorites ? await import("@/server/now-interests") : null;
+  const saveFavoriteFields = favoriteTools && await favoriteTools.hasNowMode();
   try {
     await prisma.$transaction(async (tx) => {
       const locked = await tx.onboarding_states.updateMany({
@@ -138,6 +141,7 @@ async function completePersonal(userId: string, version: number, draft: Onboardi
       // Respect any pre-existing selections on an incomplete account until this explicit save.
       await tx.user_interests.deleteMany({ where: { user_id: userId, interest_id: { notIn: interests } } });
       await tx.user_interests.createMany({ data: interests.map((interest_id) => ({ user_id: userId, interest_id })), skipDuplicates: true });
+      if (saveFavoriteFields) await favoriteTools.saveFavorites(tx, userId, draft.favorites!.filter((id) => interests.includes(id)));
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

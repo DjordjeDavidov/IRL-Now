@@ -21,6 +21,13 @@ export function ApplicationNavigation({ viewerId, logoutAction }: Props) {
   const profileId = useId();
   const notificationHintId = useId();
   const unreadNotifications = counts?.activityUnreadCount ?? 0;
+  const pendingInvitations = counts?.pendingBusinessInviteCount ?? 0;
+  const smartInvitations = counts?.pendingSmartInviteCount ?? 0;
+  const notificationHint = [
+    unreadNotifications ? `${unreadNotifications} unread notifications` : "",
+    pendingInvitations ? `${pendingInvitations} pending business invitations` : "",
+    smartInvitations ? `${smartInvitations} pending Smart Invites` : "",
+  ].filter(Boolean).join(", ");
 
   function current(href: string) {
     return path === href || path.startsWith(`${href}/`) ? "page" as const : undefined;
@@ -50,9 +57,9 @@ export function ApplicationNavigation({ viewerId, logoutAction }: Props) {
         ))}
         <Link className={styles.control} href={path.startsWith("/profile") ? "/create?from=profile" : path === "/my-plans" ? "/create?from=my-plans" : "/create"} aria-label="Create" title="Create" aria-current={current("/create")}><SquarePlus aria-hidden="true" /></Link>
         {inbox(styles.railInbox)}
-        <button className={styles.control} type="button" aria-current={current("/profile")} aria-label="Profile and account menu" aria-describedby={unreadNotifications > 0 ? notificationHintId : undefined} title="Profile" aria-haspopup="dialog" onClick={() => profile.current?.showModal()}>
+        <button className={styles.control} type="button" aria-current={current("/profile")} aria-label="Profile and account menu" aria-describedby={notificationHint ? notificationHintId : undefined} title="Profile" aria-haspopup="dialog" onClick={() => profile.current?.showModal()}>
           <UserRound aria-hidden="true" />
-          {unreadNotifications > 0 && <><span className={styles.dot} aria-hidden="true" /><span className="sr-only" id={notificationHintId}>{unreadNotifications} unread notifications</span></>}
+          {notificationHint && <><span className={styles.dot} aria-hidden="true" /><span className="sr-only" id={notificationHintId}>{notificationHint}</span></>}
         </button>
       </nav>
       <dialog className={styles.dialog} ref={profile} aria-labelledby={profileId}>
@@ -65,6 +72,8 @@ export function ApplicationNavigation({ viewerId, logoutAction }: Props) {
           <Link href="/activity" onClick={() => profile.current?.close()}>
             <Bell aria-hidden="true" /> Notifications
             {unreadNotifications > 0 && <span className={styles.drawerCount}>{unreadNotifications} unread</span>}
+            {pendingInvitations > 0 && <span className={styles.drawerCount}>{pendingInvitations} pending</span>}
+            {smartInvitations > 0 && <span className={styles.drawerCount}>{smartInvitations} Smart Invites</span>}
           </Link>
           <Link href={path.startsWith("/profile") ? "/my-plans?from=profile" : "/my-plans"} onClick={() => profile.current?.close()}><CalendarDays aria-hidden="true" /> My plans</Link>
           <Link href="/settings" onClick={() => profile.current?.close()}><Settings aria-hidden="true" /> Settings</Link>

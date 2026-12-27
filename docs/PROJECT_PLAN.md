@@ -1,6 +1,6 @@
 # IRL Now project plan
 
-Last updated **2026-12-27** for Sprint 5.6, Personal & Business Onboarding. Current delivery steering supersedes the affected Revision 7 gates.
+Last updated **2026-12-27** for Sprint 6 Communication & Notifications. Current delivery steering supersedes the affected Revision 7 gates.
 
 ## Sources and reconciliation
 
@@ -122,6 +122,36 @@ Implemented locally and in review. Registration enters a shared onboarding choic
 
 The local review used additive migration `20261227000300_add_onboarding_and_business_access` after the Sprint 5 business schema. Both are now applied to the authorized hosted development database. All seven new Prisma models are readable through the application connection. Development confirmation remains on until a project administrator changes it. The live no-confirmation signup check and re-enabling confirmation before public release remain gates. See [Progress](PROGRESS.md) and [Auth setup](AUTH_SETUP.md).
 
+### Sprint 6 — Business Account Review
+
+Implemented locally and in review as part of Communication & Notifications. Business onboarding and profile edits store the logo and banner through the existing Supabase Storage integration. The dashboard opens real event, profile and team workflows and separates active access from pending invitations. Owner-only autocomplete respects profile visibility, reciprocal blocks and account status. The Notification Center shows pending manager and ownership invitations to their intended recipient and uses the existing permission transaction for Accept and Decline. No schema change is required. Review the validation and deployment status in [Progress](PROGRESS.md).
+
+Business posts, announcements and the public business feed are scheduled for Sprint 8. Business analytics, engagement metrics and paid promotions are scheduled for Sprint 9.
+
+### Sprint 6 — Communication & Notifications
+
+| Iteration | Status |
+| --- | --- |
+| 6.1 Inbox | Implemented locally / In review. All, Direct and Groups filters, conversation search, real previews and unread badges. Tablet and desktop keep a two-pane layout. Mobile shows Inbox or the open conversation. |
+| 6.2 Direct chat | Development validation passed / In review. Existing conversations, replies, reactions and deletion are retained. Retry reuses the same message ID. The app hides blocked, inactive and hidden conversations. Shared plan cards use the recipient's activity permissions. Private image delivery and blocked access passed on hosted development. |
+| 6.3 Community chat | Implemented locally / In review. Active members can read and send. The chat links back to the community and surfaces its next visible plan. Blocked or inactive senders are excluded from the timeline and unread counts. |
+| 6.4 Plan chat | Development validation passed / In review. Dedicated text chat uses confirmed participation or host access and existing plan visibility. Sprint 7 corrects the lifecycle so only explicit host end or cancellation makes the conversation read-only. The plan detail and organizer links appear when the additive schema is present. |
+| 6.5 Notification Center | Development validation passed / In review. Real notifications support All and Unread, individual and bulk read, dismiss and authorized destinations. Existing business invitations remain actionable in a separate section. Connection request and acceptance notifications passed recipient checks on hosted development. |
+
+Applied `20261227000400_add_plan_chat_and_connection_notifications` on the authorized hosted development database after verifying a pre-migration backup. Also reconciled the missing historical community and messaging schema and protected the historical meetup-feedback table with row-level security in the same transaction. Existing identities, messages and business invitations were preserved. See [Progress](PROGRESS.md) for acceptance checks. Sprint 7 follows Sprint 6 acceptance.
+
+### Sprint 7 — IRL Now Mode
+
+| Iteration | Status |
+| --- | --- |
+| 7.1 Interests 2.0 | Implemented locally / In review. Searchable canonical catalog, aliases, multiple categories, favorites, suggestions queued for review, and reuse in onboarding, Edit Profile, Discover and Plan creation. Specific shared interests count more in compatibility. |
+| 7.2 Availability Mode | Implemented locally / In review. Explicit opt-in, bounded durations, city or approximate area, travel and setting preferences, and server-enforced expiry. Business-only accounts are excluded. |
+| 7.3 Available Now Discovery | Implemented locally / In review. Smart Invites, suggested authorized plans, nearby events and chronological upcoming options. Discover List and Map reuse their existing routes and visibility rules. |
+| 7.4 Smart Group Invites | Implemented locally / In review. Bounded atomic cohort allocation, invitations with expiry, one private conversation from the second acceptance, open-seat recruitment, left-group exclusion, and recipient-specific catch-up. |
+| 7.5 Integration | The additive migration is applied to the authorized hosted development database. Home has the compact availability entry. The Vercel deployment target, unattended reconciliation setup and visual browser review remain open. Ordinary Plan Chat stays writable after its scheduled start. |
+
+Migration `20261227000600_add_irl_now_mode` adds the catalog metadata, favorites, suggestions, plan tags, availability, groups, membership and messages. Existing users, profile-interest associations, plans and chat remain in their current tables. Review the operational settings and validation in [README](../README.md) and [Progress](PROGRESS.md). **Sprint 8 — Moments & Social Feed** follows Sprint 7 review.
+
 ## Revision 7 delivery sequence
 
 | Sprint | Goal and gate |
@@ -133,10 +163,10 @@ The local review used additive migration `20261227000300_add_onboarding_and_busi
 | 3 | Discover and map, implemented locally / In review. Hosted development migration and map fixture verification passed. Review the browser evidence before acceptance. |
 | 4 | Communities 2.0. My Communities, Upcoming, recommendations, membership and visibility. |
 | 5 | Profiles, mutual connections, Match Details, business venues and events. Iterations 5.1–5.6 are implemented locally and in review. Hosted development migrations passed. Hosted signup acceptance is open. |
-| 6 | Communication and notifications. Inbox, chat authorization, unread states and recoverable sending. |
-| 7 | IRL Now Mode. Recover and approve the precise product rules before a scoped implementation. |
-| 8 | Moments and social feed. Audience, media, moderation and eligible opt-in venue sharing. |
-| 9 | Monetization and business promotion. Build and test entitlement and sponsorship foundations. Commercial activation is a separate decision. |
+| 6 | Communication and notifications. Iterations 6.1–6.5 and Business Account Review are implemented and in review. Hosted development has the plan chat and notification migration and private chat Storage. |
+| 7 | IRL Now Mode, iterations 7.1–7.5. Applied the additive migration to authorized hosted development. Finish browser acceptance and verify the Vercel rollout target. |
+| 8 | Moments and social feed. Audience, media, moderation, eligible opt-in venue sharing, business posts, announcements and the public business feed. |
+| 9 | Monetization, business analytics, engagement metrics and paid promotions. Build and test entitlement and sponsorship foundations. Commercial activation is a separate decision. |
 | 10 | Web release readiness. Cross-product security, accessibility, responsive/theme, operational and rollback checks. |
 | 11 | React Native foundation and iOS/Android beta after the web release gate. |
 | 12+ | Native parity, platform acceptance and release. |

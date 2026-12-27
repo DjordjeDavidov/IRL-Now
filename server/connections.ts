@@ -5,6 +5,7 @@ import { allowedConnectionState, connectionPair, connectionState, type Connectio
 import { prisma } from "@/lib/prisma";
 import { availableUserWhere, visibleProfileWhere } from "@/server/content-access";
 import { hasConnectionTables } from "@/server/sprint-five";
+import { hasConnectionNotificationTypes } from "@/server/chat-access";
 
 function eligibleConnections(viewerId: string): Prisma.connectionsWhereInput {
   const peer = { ...availableUserWhere(viewerId), profiles: { isNot: null } };
@@ -94,6 +95,13 @@ export async function changeConnection(viewerId: string, targetId: string, opera
       await tx.connections.update({ where: { user_low_id_user_high_id: pair }, data: { accepted_at: new Date() } });
     } else {
       await tx.connections.delete({ where: { user_low_id_user_high_id: pair } });
+    }
+    if ((operation === "request" || operation === "accept") && await hasConnectionNotificationTypes(tx)) {
+      await tx.notifications.create({ data: {
+        user_id: targetId, actor_id: viewerId,
+        type: operation === "request" ? "CONNECTION_REQUESTED" : "CONNECTION_ACCEPTED",
+        title: operation === "request" ? "New connection request" : "Connection request accepted",
+      }, select: { id: true } });
     }
     return true;
   });

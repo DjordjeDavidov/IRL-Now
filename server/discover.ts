@@ -14,6 +14,8 @@ import { toMatchableUser } from "@/server/queries";
 import { publicBusinessWhere } from "@/server/business";
 import { getConnectionStates } from "@/server/connections";
 import { hasBusinessTables } from "@/server/sprint-five";
+import { findCatalogMatches } from "@/lib/now-mode";
+import { interestCatalog, hasNowMode } from "@/server/now-interests";
 
 function matchSelect(viewerId: string) { return {
   id: true,
@@ -40,7 +42,7 @@ function contains(query: string) {
   return { contains: query, mode: "insensitive" as const };
 }
 
-export function discoverPlanWhere(viewerId: string, filters: DiscoverFilters, now: Date, map = false): Prisma.activitiesWhereInput {
+export function discoverPlanWhere(viewerId: string, filters: DiscoverFilters, now: Date, map = false, interestIds: string[] = []): Prisma.activitiesWhereInput {
   const city = cityById(filters.city) ?? (map ? discoverCities[0] : undefined);
   const time = filters.time || (map ? "two" : undefined);
   const zone = city?.zone ?? discoverCities[0].zone;
@@ -56,6 +58,7 @@ export function discoverPlanWhere(viewerId: string, filters: DiscoverFilters, no
         ...(filters.q && { OR: [
           { title: search }, { description: search }, { location_text: search }, { city: search },
           { activity_categories: { is: { name: search } } },
+          ...(interestIds.length ? [{ now_plan_interests: { some: { interest_id: { in: interestIds } } } }] : []),
         ] }),
       },
       ...(map ? [{
@@ -132,6 +135,9 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
   const now = new Date();
   const limit = tab === "all" ? 4 : page * 12;
   const search = contains(q);
+  const catalog = await hasNowMode() ? await interestCatalog() : undefined;
+  const weightById = catalog && new Map(catalog.map((item) => [item.id, item]));
+  const interestIds = q && catalog ? findCatalogMatches(catalog, q).map((item) => item.id) : [];
 
   const [viewer, people, plans, communities, events] = await Promise.all([
     prisma.users.findUnique({ where: { id: viewerId }, select: { ...matchSelect(viewerId),
@@ -146,12 +152,13 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
         ...(q && { OR: [
           { username: search }, { profiles: { is: { OR: [{ full_name: search }, { bio: search }, { city: search }] } } },
           { user_interests: { some: { interests: { is: { name: search } } } } },
+          ...(interestIds.length ? [{ user_interests: { some: { interest_id: { in: interestIds } } } }] : []),
         ] }),
       },
       select: matchSelect(viewerId), take: 96, orderBy: [{ created_at: "desc" }, { id: "asc" }],
     }) : [],
     tab === "all" || tab === "events" ? prisma.activities.findMany({
-      where: discoverPlanWhere(viewerId, filters, now),
+      where: discoverPlanWhere(viewerId, filters, now, false, interestIds),
       select: { ...planSelect(viewerId), country: true, category_id: true },
       orderBy: [{ start_time: "asc" }, { id: "asc" }], take: 96,
     }) : [],
@@ -159,7 +166,8 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
       where: {
         ...publicCommunityWhere(viewerId),
         ...cityCondition(filters.city),
-        ...(q && { OR: [{ name: search }, { description: search }, { category: search }, { custom_category: search }] }),
+        ...(q && { OR: [{ name: search }, { description: search }, { category: search }, { custom_category: search },
+          ...(interestIds.length ? [{ community_interests: { some: { interest_id: { in: interestIds } } } }] : [])] }),
       },
       select: {
         id: true, name: true, slug: true, category: true, custom_category: true, city: true, country: true,
@@ -185,7 +193,7 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
   const personCards: DiscoverPerson[] = (matchViewer ? people.map((person) => ({
     type: "person" as const, id: person.id, username: person.username, name: person.profiles?.full_name ?? person.username,
     image: person.profiles?.avatar_url ?? null, city: person.profiles?.city ?? null,
-    match: calculateUserMatchScore(matchViewer, toMatchableUser(person)).percentage,
+    match: calculateUserMatchScore(matchViewer, toMatchableUser(person), weightById).percentage,
     connection: states.get(person.id),
     interests: person.user_interests.filter(({ interest_id }) => interests.has(interest_id)).map(({ interests }) => interests.name).slice(0, 4),
   })) : []).sort((a, b) => b.match - a.match);
@@ -226,9 +234,11 @@ export const mapPlanLimit = 200;
 export async function getDiscoverMap(
   viewerId: string, filters: DiscoverFilters, bounds: Viewport, ids: string[] | undefined, now = new Date(),
 ) {
+  const interestIds = !ids && filters.q && await hasNowMode()
+    ? findCatalogMatches(await interestCatalog(), filters.q).map((item) => item.id) : [];
   const [rows, events] = await Promise.all([prisma.activities.findMany({
     where: {
-      ...discoverPlanWhere(viewerId, { ...filters, q: ids ? "" : filters.q }, now, true),
+      ...discoverPlanWhere(viewerId, { ...filters, q: ids ? "" : filters.q }, now, true, interestIds),
       ...(ids && { id: { in: ids } }),
       activity_public_locations: { is: {
         latitude: { gte: bounds.south, lte: bounds.north },

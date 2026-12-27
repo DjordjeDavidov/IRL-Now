@@ -8,6 +8,7 @@ import { findCreateCommunity, getLinkablePlans } from "@/server/create-queries";
 import { getPlanOptions } from "@/server/plan-queries";
 import { planLocalTime } from "@/lib/plans";
 import { findPublicBusinessEvent, findPublicBusinessVenue } from "@/server/business";
+import { hasNowMode, interestCatalog } from "@/server/now-interests";
 import { activityIdPattern } from "@/server/plan-queries";
 import { hasPublicPlanLocations } from "@/server/activity-map-config";
 
@@ -24,7 +25,7 @@ export default async function CreatePage({ searchParams }: {
   if (params.community && !community) notFound();
 
   if (params.businessEvent && params.businessVenue) notFound();
-  const [options, plans, pinAvailable, event, businessVenue] = await Promise.all([
+  const [options, plans, pinAvailable, event, businessVenue, interestOptions] = await Promise.all([
     getPlanOptions(viewer.id),
     getLinkablePlans(viewer.id, community?.id ?? null),
     hasPublicPlanLocations(),
@@ -32,6 +33,7 @@ export default async function CreatePage({ searchParams }: {
       ? findPublicBusinessEvent(params.businessEvent, viewer.id) : null,
     typeof params.businessVenue === "string" && activityIdPattern.test(params.businessVenue)
       ? findPublicBusinessVenue(params.businessVenue, viewer.id) : null,
+    hasNowMode().then((ready) => ready ? interestCatalog() : undefined),
   ]);
   if ((params.businessEvent && (!event || event.start_time <= new Date())) || (params.businessVenue && !businessVenue)) notFound();
   const venue = event?.business ?? businessVenue;
@@ -42,7 +44,7 @@ export default async function CreatePage({ searchParams }: {
     <CreateWorkspace initialType={linkedBusiness ? "plan" : readCreateType(params.type)} back={createBack(params.from, community)}
       author={{ name: viewer.profile.full_name, avatarUrl: viewer.profile.avatar_url, profilePrivate: viewer.profile.profile_visibility === "PRIVATE" }} community={community} plans={plans}
       privatePhotos={Boolean(process.env.IRL_PRIVATE_POST_MEDIA_BUCKET?.trim())}
-      planProps={{ ...options, pinAvailable, linkedBusiness, initial: {
+      planProps={{ ...options, pinAvailable, linkedBusiness, interestOptions, initial: {
         title: "", categoryId: event?.category.id ?? "", description: "", day: "", time: "", venue: venue?.address ?? "",
         ...(event && planLocalTime(event.start_time)),
         city: venue?.city ?? viewer.profile.city ?? "", country: venue?.country ?? viewer.profile.country ?? "", capacity: "8",

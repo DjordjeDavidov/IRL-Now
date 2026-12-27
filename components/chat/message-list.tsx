@@ -1,8 +1,11 @@
 "use client";
 
 import { Heart, MoreHorizontal, Reply, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getInitials } from "@/lib/utils";
+import type { ChatPlanPreview } from "@/server/chat-queries";
+import { ChatPlanCard } from "./chat-plan-card";
+import styles from "./chat.module.css";
 
 export type Message = {
   id: string;
@@ -11,6 +14,7 @@ export type Message = {
   senderAvatar?: string | null;
   text: string;
   imageUrl?: string | null;
+  plan?: ChatPlanPreview | null;
   isDeleted?: boolean;
   likeCount?: number;
   likedByCurrentUser?: boolean;
@@ -33,6 +37,7 @@ type Props = {
   onToggleMessageLike?: (messageId: string) => Promise<void>;
   onReplyToMessage?: (message: Message) => void;
   onDeleteMessage?: (messageId: string) => Promise<void>;
+  onReadThrough?: (messageId: string) => void;
 };
 
 export function MessageList({
@@ -43,6 +48,7 @@ export function MessageList({
   onToggleMessageLike,
   onReplyToMessage,
   onDeleteMessage,
+  onReadThrough,
 }: Props) {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -51,6 +57,15 @@ export function MessageList({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const messageRefs = useRef(new Map<string, HTMLDivElement>());
   const appliedInitialScrollKeyRef = useRef<string | null>(null);
+  const followingLatest = useRef(true);
+  const newestId = messages.at(-1)?.id;
+
+  const readBottom = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    followingLatest.current = container.scrollHeight - container.clientHeight - container.scrollTop < 24;
+    if (followingLatest.current && newestId && document.visibilityState === "visible") onReadThrough?.(newestId);
+  }, [newestId, onReadThrough]);
 
   useEffect(() => {
     if (!openMenuId) {
@@ -86,12 +101,14 @@ export function MessageList({
       return;
     }
 
-    const newestMessageId = messages.at(-1)?.id ?? "empty";
-    const scrollKey = `${newestMessageId}:${initialScrollTargetMessageId ?? "bottom"}`;
+    const scrollKey = newestId ?? "empty";
+    const firstLoad = appliedInitialScrollKeyRef.current === null;
 
     if (appliedInitialScrollKeyRef.current === scrollKey) {
+      readBottom();
       return;
     }
+    if (!firstLoad && !followingLatest.current) return;
 
     let cancelled = false;
     let timeoutId = 0;
@@ -100,22 +117,24 @@ export function MessageList({
     const images = Array.from(container.querySelectorAll("img"));
 
     const applyInitialScroll = () => {
-      if (cancelled) {
+      if (cancelled || appliedInitialScrollKeyRef.current === scrollKey) {
         return;
       }
 
-      if (initialScrollTargetMessageId) {
+      if (firstLoad && initialScrollTargetMessageId) {
         const target = messageRefs.current.get(initialScrollTargetMessageId);
 
         if (target) {
           target.scrollIntoView({ block: "center" });
           appliedInitialScrollKeyRef.current = scrollKey;
+          readBottom();
           return;
         }
       }
 
       container.scrollTop = container.scrollHeight;
       appliedInitialScrollKeyRef.current = scrollKey;
+      readBottom();
     };
 
     const handleImageLoad = () => {
@@ -138,7 +157,7 @@ export function MessageList({
       window.clearTimeout(timeoutId);
       images.forEach((image) => image.removeEventListener("load", handleImageLoad));
     };
-  }, [initialScrollTargetMessageId, messages]);
+  }, [initialScrollTargetMessageId, messages.length, newestId, readBottom]);
 
   if (messages.length === 0) {
     return (
@@ -202,7 +221,7 @@ export function MessageList({
   }
 
   return (
-    <div className="chat-messages flex h-full flex-col gap-4 overflow-y-auto px-4 py-5 sm:px-6" ref={containerRef}>
+    <div className="chat-messages flex h-full flex-col gap-3 overflow-y-auto px-3 py-4 sm:px-6" ref={containerRef} onScroll={readBottom} role="log" aria-label="Messages">
       {messages.map((message, index) => {
         const isOwnMessage = message.senderId === currentUserId;
         const previousMessage = index > 0 ? messages[index - 1] : null;
@@ -253,7 +272,7 @@ export function MessageList({
                   </div>
                 ) : null}
 
-                {!message.isDeleted ? (
+                {!message.isDeleted && (onReplyToMessage || onToggleMessageLike || (canDelete && onDeleteMessage)) ? (
                   <div
                     className={`absolute ${isOwnMessage ? "-left-11" : "-right-11"} top-3 z-10 transition-opacity ${
                       showMenu ? "opacity-100" : "opacity-100 md:opacity-0 md:group-hover:opacity-100"
@@ -292,7 +311,7 @@ export function MessageList({
                           <Reply className="h-4 w-4 text-slate-400" />
                           Reply
                         </button>
-                        {canDelete ? (
+                        {canDelete && onDeleteMessage ? (
                           <button
                             className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-rose-200 transition hover:bg-rose-500/12 hover:text-rose-100"
                             onClick={() => handleDelete(message.id)}
@@ -308,15 +327,8 @@ export function MessageList({
                 ) : null}
 
                 <div
-                  className={`rounded-[1.35rem] px-4 py-3 text-sm leading-6 shadow-[0_10px_24px_rgba(2,6,23,0.18)] transition ${
-                    highlightedMessageId === message.id ? "ring-2 ring-indigo-300/40" : ""
-                  } ${
-                    message.isDeleted
-                      ? "border border-white/8 bg-white/[0.03] text-slate-400 italic"
-                      : isOwnMessage
-                        ? "rounded-br-md bg-[linear-gradient(135deg,rgba(99,102,241,0.96),rgba(59,130,246,0.92))] text-white"
-                        : "rounded-bl-md border border-white/8 bg-[linear-gradient(180deg,rgba(255,255,255,0.07),rgba(255,255,255,0.03))] text-slate-100"
-                  } ${!startsGroup ? "mt-1" : ""}`}
+                  className={`${styles.messageBubble} ${highlightedMessageId === message.id ? "ring-2 ring-indigo-300/40" : ""} ${!startsGroup ? "mt-1" : ""}`}
+                  data-own={isOwnMessage} data-deleted={Boolean(message.isDeleted)}
                   onDoubleClick={() => handleDoubleInteract(message.id)}
                   onTouchEnd={(event) => handleTouchLike(message.id, event.timeStamp)}
                 >
@@ -355,7 +367,8 @@ export function MessageList({
                           <img alt="Shared attachment" className="max-h-80 w-full object-cover" src={message.imageUrl} />
                         </button>
                       ) : null}
-                      {message.text ? <p className="whitespace-pre-wrap break-words">{message.text}</p> : null}
+                      {message.plan ? <ChatPlanCard plan={message.plan} /> : message.plan === null ? <p>Shared plan unavailable.</p>
+                        : message.text ? <p className="whitespace-pre-wrap break-words">{message.text}</p> : null}
                     </>
                   )}
 

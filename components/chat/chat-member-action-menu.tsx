@@ -63,6 +63,7 @@ export function ChatMemberActionMenu({ member }: Props) {
     startTransition(async () => {
       try {
         const result = await getOrCreateDirectConversationAction(member.id);
+        if (!result.threadId) { setError("This conversation is unavailable."); return; }
         setOpen(false);
         router.push(`/chats/${result.threadId}`);
         router.refresh();

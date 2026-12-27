@@ -11,7 +11,8 @@
   gap: 1rem;
 }
 
-.tabs { display: flex; align-items: stretch; gap: 1.7rem; border-bottom: 1px solid var(--irl-border); }
+.feedToolbar { display: flex; align-items: center; justify-content: space-between; gap: .4rem; border-bottom: 1px solid var(--irl-border); }
+.tabs { display: flex; align-items: stretch; gap: clamp(.75rem, 4vw, 1.7rem); }
 .tabs a {
   display: grid;
   align-items: center;

@@ -17,6 +17,8 @@ function load(file, mocks = {}) {
     exports,
     Buffer,
     Error,
+    File,
+    FormData,
     TextEncoder,
     URL,
     URLSearchParams,
@@ -76,6 +78,297 @@ function assertSafe(value, allowEmail = false) {
     assertSafe(child, allowEmail);
   }
 }
+
+const nowMode = load("lib/now-mode.ts");
+const league = { id: "lol", key: "league-of-legends", name: "League of Legends", categories: ["Gaming", "Esports"], aliases: ["LoL"], specific: true };
+const valorant = { ...league, id: "valo", key: "valorant", name: "Valorant", aliases: [] };
+const gaming = { id: "general", key: "gaming", name: "Gaming", categories: ["Gaming"], aliases: ["games"], specific: false };
+const cocktails = { id: "drinks", key: "cocktails", name: "Cocktails", categories: ["Food & drink", "Nightlife"], aliases: ["mixology"], specific: true };
+const time = Date.parse("2026-12-27T21:00:00Z");
+const minute = 60000;
+const userNow = (id, options = {}) => ({ id, until: time + 60 * minute, mode: "BOTH", city: "belgrade", area: "center", travel: 10,
+  setting: "ANY", freeOnly: false, interests: [league], offers: [], commitments: [], ...options });
+const allocate = (users, groups = [], blocks = new Set(), weather = {}) => nowMode.allocateNowGroups(users, groups, blocks, weather, time);
+
+test("catalog aliases match stable IDs and soft categories cannot manufacture a shared game", () => {
+  assert.equal(nowMode.findCatalogMatches([gaming, league, valorant], "LòL")[0].id, league.id);
+  assert.equal(nowMode.findCatalogMatches([cocktails], "nightlife")[0].id, cocktails.id);
+  assert.equal(allocate([userNow("a", { interests: [gaming, league] }), userNow("b", { interests: [gaming, valorant] })]).length, 0);
+  const { calculateUserMatchScore } = load("lib/user-match.ts");
+  const profile = (id, interestIds) => ({ id, interestIds, vibeTagIds: [], activityCategoryIds: [], languageIds: [], communityIds: [], communityCategoryKeys: [], followingIds: [], followerIds: [] });
+  const catalog = new Map([gaming, league, valorant].map((item) => [item.id, item]));
+  catalog.set("legacy-lol", league);
+  const a = profile("a", [gaming.id, league.id]);
+  const broad = calculateUserMatchScore(a, profile("b", [gaming.id, valorant.id]), catalog);
+  const specific = calculateUserMatchScore(a, profile("b", [gaming.id, "legacy-lol", league.id]), catalog);
+  assert.ok(specific.percentage > broad.percentage + 10);
+});
+
+test("100 compatible users are allocated to 20 shared offers with five seats each", () => {
+  const groups = allocate(Array.from({ length: 100 }, (_, index) => userNow(String(index))));
+  assert.equal(groups.length, 20);
+  assert.equal(new Set(groups.flatMap((group) => group.invite)).size, 100);
+  assert.ok(groups.every((group) => group.slot.capacity === 5 && group.invite.length === 5));
+});
+
+test("open groups fill first, preserve prior declines and departures, and remove conflicts", () => {
+  const [first] = allocate([userNow("a"), userNow("b"), userNow("c")]);
+  assert.equal(first.invite.length, 3);
+  const existing = { ...first.slot, id: "opened", reserved: ["a", "b"], previous: ["a", "b", "c"] };
+  const blocked = new Set([nowMode.blockKey("a", "f"), nowMode.blockKey("c", "f")]);
+  const plan = allocate([userNow("c"), userNow("d"), userNow("e"), userNow("f"),
+    userNow("g", { commitments: [first.slot] })], [existing], blocked);
+  assert.equal(plan[0].groupId, "opened");
+  assert.equal(plan[0].invite.join(","), "d,e");
+  assert.ok(!plan[0].invite.includes("c"));
+  assert.equal(allocate([userNow("c"), userNow("f")], [existing], blocked).length, 0);
+});
+
+test("alternatives are distinct and online offers ignore distance while short in-person offers respect it", () => {
+  const close = [userNow("a", { interests: [league, cocktails] }), userNow("b", { interests: [league, cocktails] })];
+  const keys = allocate(close).map((allocation) => allocation.slot.key).sort().join(",");
+  assert.equal(keys, "cocktails,league-of-legends");
+  const far = [userNow("a", { area: "karaburma", interests: [league, cocktails] }),
+    userNow("b", { area: "zarkovo", interests: [league, cocktails] }),
+    userNow("c", { city: "nis", interests: [league, cocktails] })];
+  assert.equal(allocate(far).length, 1);
+  assert.equal(allocate(far)[0].invite.length, 3);
+  assert.equal(allocate(far)[0].slot.mode, "ONLINE");
+  const flexible = ["karaburma", "novi-beograd"].map((area, index) => userNow(String(index), { area, travel: 20, until: time + 180 * minute, interests: [cocktails] }));
+  assert.equal(allocate(flexible).length, 0);
+  const adjacent = ["center", "vracar"].map((area, index) => userNow(String(index), { area, until: time + 180 * minute, interests: [cocktails] }));
+  assert.equal(allocate(adjacent).length, 1);
+});
+
+test("late night, adverse weather, winter formats and duration settings use deterministic rules", () => {
+  const basketball = { ...cocktails, id: "basketball", key: "basketball", categories: ["Sports"] };
+  const skiing = { ...basketball, id: "ski", key: "skiing" };
+  const late = nowMode.formatOptions(basketball, "belgrade", time, null);
+  assert.ok(late.find((item) => item.setting === "INDOOR").score > late.find((item) => item.setting === "OUTDOOR").score);
+  assert.equal(nowMode.formatOptions(basketball, "belgrade", time, "rain").map((item) => item.setting).join(","), "INDOOR");
+  assert.equal(nowMode.formatOptions(skiing, "belgrade", time, "snow")[0].setting, "OUTDOOR");
+  assert.equal(nowMode.formatOptions(skiing, "belgrade", time, "severe").length, 0);
+  assert.equal(nowMode.availabilityEnd(time, "60", ""), time + 60 * minute);
+  assert.equal(nowMode.availabilityEnd(time, "180", ""), time + 180 * minute);
+  assert.equal(nowMode.availabilityEnd(time, "custom", "20"), null);
+  assert.equal(nowMode.availabilityEnd(time, "custom", "120"), time + 120 * minute);
+  assert.ok(Math.abs(nowMode.availabilityEnd(time, "today", "") - Date.parse("2026-12-27T23:00:00Z")) < 1000);
+});
+
+test("weather uses deterministic fallback without opted-in context and on provider error", async () => {
+  const mocks = { "@/lib/now-mode": nowMode, fetch: async () => { throw new Error("synthetic outage"); } };
+  assert.equal(Object.keys(await load("server/now-context.ts", mocks).nowWeather()).length, 0);
+  const fallback = await load("server/now-context.ts", { ...mocks, process: { env: { IRL_NOW_WEATHER: "open-meteo" } } }).nowWeather();
+  assert.ok(Object.values(fallback).every((value) => value === null));
+});
+
+test("optional Gemini uses only the civil hour, deduplicates calls and rejects unsupported ranks", async () => {
+  let calls = 0;
+  let prompt;
+  let failure = false;
+  const mocks = { "@/lib/now-mode": nowMode, process: { env: { IRL_NOW_GEMINI: "true", GEMINI_API_KEY: "synthetic" } },
+    "@google/genai": { GoogleGenAI: class { models = { generateContent: async (request) => {
+      calls++;
+      prompt = request.contents;
+      if (failure) throw new Error("synthetic outage");
+      return { text: '{"online":2,"indoors":9,"outdoors":"unknown","venue":"invented"}' };
+    } }; } },
+  };
+  const { nowFormatPreference } = load("server/now-context.ts", mocks);
+  const pair = await Promise.all([nowFormatPreference(), nowFormatPreference()]);
+  assert.equal(calls, 1);
+  assert.match(prompt, /civil hour \d+/);
+  assert.equal(pair[0].online, 2);
+  assert.equal(Object.keys(pair[0]).join(","), "online");
+  failure = true;
+  assert.equal(Object.keys(await load("server/now-context.ts", mocks).nowFormatPreference()).length, 0);
+});
+
+test("availability requires all eight migration tables and stays unavailable on a partial rollout", async () => {
+  const tables = ["now_interest_catalog", "now_interest_favorites", "now_interest_suggestions", "now_plan_interests",
+    "now_availability", "now_groups", "now_group_members", "now_group_messages"];
+  function schemaWith(tablesMissing) {
+    return load("server/now-interests.ts", {
+      "@/lib/chat": {},
+      "@/lib/now-mode": nowMode,
+      "@/lib/prisma": { prisma: { $queryRaw: async (query) => {
+        for (const name of tables) assert.ok(query.join("").includes(`'${name}'`));
+        return tablesMissing.map((name) => ({ name }));
+      } } },
+    });
+  }
+  assert.equal(await schemaWith(["now_availability"]).hasNowMode(), false);
+  assert.equal(await schemaWith(tables).hasNowMode(), false);
+  assert.equal(await schemaWith([]).hasNowMode(), true);
+});
+
+test("Smart Invite lifecycle, concurrency and privacy on disposable PostgreSQL", { skip: !process.env.IRL_NOW_TEST_DATABASE_URL, timeout: 60000 }, async () => {
+  const url = new URL(process.env.IRL_NOW_TEST_DATABASE_URL);
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.match(url.pathname, /^\/irl_sprint7(?:_[a-z0-9_]+)?$/);
+  const { AsyncLocalStorage } = require("node:async_hooks");
+  const { randomUUID } = require("node:crypto");
+  const prismaPackage = require("@prisma/client");
+  const prisma = new prismaPackage.PrismaClient({ datasourceUrl: url.href });
+  const requester = new AsyncLocalStorage();
+  const prefix = `test_now_${randomUUID().slice(0, 8)}`;
+  const users = [];
+  const groups = new Set();
+  let categoryId;
+  const mocks = {
+    "@/lib/prisma": { prisma }, "@/lib/now-mode": nowMode, "@/lib/chat": chat,
+    "@/server/content-access": access, "@/server/now-context": { nowWeather: async () => ({}), nowFormatPreference: async () => ({}) },
+    "@/server/auth": { getCurrentUserOrRedirect: async () => requester.getStore() },
+    "next/cache": { revalidatePath() {} }, "@prisma/client": prismaPackage, zod: require("zod"),
+  };
+  mocks["@/server/now-interests"] = load("server/now-interests.ts", mocks);
+  mocks["@/server/now-commitments"] = load("server/now-commitments.ts", mocks);
+  const match = mocks["@/server/now-match"] = load("server/now-match.ts", mocks);
+  const groupAccess = mocks["@/server/now-access"] = load("server/now-access.ts", mocks);
+  mocks["@/server/chat-access"] = load("server/chat-access.ts", mocks);
+  const nowActions = load("actions/now-mode.ts", mocks);
+  const participation = load("server/activity-participation.ts", mocks);
+  const discover = load("server/now-view.ts", { ...mocks,
+    "@/lib/business": { businessEventHref: (businessId, eventId) => `/business/${businessId}/events/${eventId}` },
+    "@/lib/discover": { cityForVenue: () => ({ aliases: ["Belgrade", "Beograd"] }) },
+    "@/server/sprint-five": { hasBusinessTables: async () => true },
+    "@/server/business": load("server/business.ts", { ...mocks, "@/server/business-access": {}, "@/server/sprint-five": {} }),
+  });
+  async function person(name, profile = true) {
+    const username = `${prefix}_${name}`;
+    const created = await prisma.users.create({ data: { username, email: `${username}@example.invalid`, password_hash: "fixture-disabled",
+      ...(profile && { profiles: { create: { full_name: name, city: "Belgrade" } } }) }, select: { id: true } });
+    users.push(created.id);
+    return { id: created.id, profile: profile ? { full_name: name } : null };
+  }
+  async function respond(user, group, operation, extras = {}) {
+    const form = new FormData();
+    Object.entries({ group, operation, ...extras }).forEach(([key, value]) => form.set(key, value));
+    return requester.run(user, () => nowActions.respondToNowGroup(form));
+  }
+  async function available(user, values = {}) {
+    const form = new FormData();
+    Object.entries({ operation: "activate", duration: "60", mode: "ONLINE", city: "", area: "", travel: "0",
+      setting: "ANY", use_profile: "yes", ...values }).forEach(([key, value]) => form.set(key, value));
+    return requester.run(user, () => nowActions.setNowAvailability(form));
+  }
+  assert.equal(await prisma.users.count(), 0, "Use an empty disposable database");
+  try {
+    assert.equal(await mocks["@/server/now-interests"].hasNowMode(), true);
+    const interest = await prisma.now_interest_catalog.findFirstOrThrow({ where: { key: "league-of-legends" }, select: { interest_id: true } });
+    const [a, b, c, d, e, f, g, stranger, business, suspended] = await Promise.all(
+      ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "stranger", "business", "suspended"].map((name) => person(name, name !== "business")));
+    await prisma.user_interests.createMany({ data: [a, b, c, d, e, f, g, business, suspended].map((user) => ({ user_id: user.id, ...interest })) });
+    await prisma.users.update({ where: { id: suspended.id }, data: { status: "SUSPENDED" } });
+    await prisma.now_availability.create({ data: { user_id: suspended.id, expires_at: new Date(Date.now() + 60 * minute),
+      mode: "ONLINE", city: "", area: "", travel_km: 0, setting: "ANY", free_only: false, use_profile: true, interest_ids: [] } });
+    assert.equal((await available(business)).ok, false);
+    assert.equal((await available(a)).ok, true);
+    assert.equal((await available(b)).ok, true);
+    assert.equal((await available(c)).ok, true);
+    await match.reconcileNow(true);
+    const [invite] = await discover.pendingNowInvites(a.id);
+    assert.ok(invite);
+    const first = invite.group.id;
+    groups.add(first);
+    assert.deepEqual((await prisma.now_group_members.findMany({ where: { group_id: first }, select: { user_id: true } })).map((row) => row.user_id).sort(), [a.id, b.id, c.id].sort());
+    assert.equal((await respond(stranger, first, "accept")).ok, false);
+    assert.equal((await respond(a, first, "accept")).ok, true);
+    assert.equal(await groupAccess.nowChatDetail(a.id, first), null);
+    assert.equal((await respond(b, first, "accept")).ok, true);
+    const open = await prisma.now_groups.findUniqueOrThrow({ where: { id: first } });
+    assert.ok(open.chat_opened_at);
+    assert.equal((await groupAccess.nowInbox(a.id)).length, 1);
+    const pin = "Co-op game mode, ranks undecided";
+    assert.equal((await respond(a, first, "pin", { decision: pin })).ok, true);
+    assert.equal((await respond(c, first, "accept")).ok, true);
+    const joined = await groupAccess.nowChatDetail(c.id, first);
+    const snapshot = joined.catchUp;
+    assert.equal(snapshot.decision, pin);
+    assert.equal(snapshot.remaining, 2);
+    assert.equal(snapshot.accepted, 3);
+    assert.equal(joined.participants.sort().join(","), "alpha,bravo,charlie");
+    assert.equal(await groupAccess.nowChatDetail(stranger.id, first), null);
+    const message = new FormData();
+    const messageId = randomUUID();
+    Object.entries({ smartId: first, message: "Confirm the co-op queue", messageId }).forEach(([key, value]) => message.set(key, value));
+    assert.equal((await requester.run(a, () => nowActions.sendNowGroupMessage(message))).ok, true);
+    assert.equal((await requester.run(a, () => nowActions.sendNowGroupMessage(message))).ok, true);
+    assert.equal(await prisma.now_group_messages.count({ where: { group_id: first } }), 1);
+    assert.equal((await groupAccess.nowInbox(b.id))[0].unreadCount, 1);
+    assert.equal(await prisma.$transaction((tx) => groupAccess.markNowRead(tx, b.id, first, messageId)), true);
+    assert.equal((await groupAccess.nowInbox(b.id))[0].unreadCount, 0);
+    assert.equal((await respond(c, first, "leave")).ok, true);
+    assert.equal(await groupAccess.nowChatDetail(c.id, first), null);
+    assert.equal((await respond(a, first, "close")).ok, false);
+    assert.equal((await respond(a, first, "close", { confirmed: "yes" })).ok, true);
+    assert.equal((await respond(b, first, "start", { confirmed: "yes" })).ok, true);
+    message.set("messageId", randomUUID());
+    assert.equal((await requester.run(b, () => nowActions.sendNowGroupMessage(message))).ok, true);
+    await available(d);
+    await available(e);
+    await available(f);
+    await available(g);
+    await match.reconcileNow(true);
+    const [replacement] = await discover.pendingNowInvites(c.id);
+    assert.ok(replacement);
+    const second = replacement.group.id;
+    groups.add(second);
+    assert.notEqual(second, first);
+    assert.equal(await prisma.now_group_members.count({ where: { group_id: second, user_id: { in: [c.id, d.id, e.id, f.id, g.id] } } }), 5);
+    assert.equal(await prisma.now_group_members.count({ where: { group_id: first, user_id: d.id } }), 0);
+    const competing = await Promise.all([c, d, e, f, g, c].map((user) => respond(user, second, "accept")));
+    assert.ok(competing.every((result) => result.ok));
+    assert.equal(await prisma.now_group_members.count({ where: { group_id: second, state: "ACCEPTED" } }), 5);
+    assert.equal((await groupAccess.nowInbox(c.id)).length, 1);
+
+    const validPlan = await prisma.activities.create({ data: { creator_id: stranger.id, title: "Synthetic upcoming board games",
+      city: "Beograd", start_time: open.starts_at }, select: { id: true } });
+    const community = await prisma.communities.create({ data: { owner_id: stranger.id, name: "Synthetic private club", slug: prefix, visibility: "PRIVATE",
+      community_members: { create: { user_id: a.id } } }, select: { id: true } });
+    const communityPlan = await prisma.activities.create({ data: { creator_id: stranger.id, community_id: community.id, title: "Synthetic club session",
+      city: "Belgrade", start_time: open.starts_at }, select: { id: true } });
+    const cancelledPlan = await prisma.activities.create({ data: { creator_id: stranger.id, title: "Cancelled synthetic session",
+      city: "Belgrade", start_time: open.starts_at, status: "CANCELLED" }, select: { id: true } });
+    await prisma.activities.create({ data: { creator_id: stranger.id, title: "Restricted upcoming activity",
+      city: "Belgrade", invite_visibility: "FOLLOWERS_FRIENDS", start_time: open.starts_at } });
+    categoryId = (await prisma.activity_categories.create({ data: { name: prefix, slug: prefix }, select: { id: true } })).id;
+    const venue = await prisma.business_profiles.create({ data: { owner_id: business.id, name: "Synthetic venue", category: "culture",
+      description: "", address: "Synthetic address", city: "Belgrade", country: "Serbia", latitude: 44.81, longitude: 20.45,
+    }, select: { id: true } });
+    const event = await prisma.business_events.create({ data: { business_id: venue.id, category_id: categoryId, title: "Synthetic business event",
+      description: "", start_time: open.starts_at, timezone: "Europe/Belgrade" }, select: { id: true } });
+    assert.equal((await participation.changeActivityParticipation(a.id, validPlan.id, "join")).status, "error");
+    const result = await discover.loadNowPage(a.id, "Belgrade");
+    for (const plan of [validPlan, communityPlan, event]) assert.ok(result.suggested.some(({ id }) => plan.id === id));
+    assert.ok(!result.suggested.some(({ id }) => cancelledPlan.id === id));
+    assert.ok(result.suggested.every(({ title }) => title !== "Restricted upcoming activity"));
+    assert.ok(!(await discover.loadNowPage(c.id, "Belgrade")).soon.some(({ id }) => communityPlan.id === id));
+    await prisma.blocks.create({ data: { blocker_id: a.id, blocked_id: b.id } });
+    assert.equal(await groupAccess.nowChatDetail(a.id, first), null);
+    assert.equal(await groupAccess.nowChatDetail(b.id, first), null);
+    await match.reconcileNow(true);
+    assert.equal((await prisma.now_group_members.findUnique({ where: { group_id_user_id: { group_id: first, user_id: b.id } } })).state, "LEFT");
+    assert.equal((await respond(a, first, "end", { confirmed: "yes" })).ok, true);
+    message.set("messageId", randomUUID());
+    assert.equal((await requester.run(a, () => nowActions.sendNowGroupMessage(message))).ok, false);
+    assert.equal((await available(stranger, { operation: "stop" })).ok, false);
+    await prisma.now_availability.update({ where: { user_id: e.id }, data: { expires_at: new Date(Date.now() - minute) } });
+    assert.equal((await available(e, { operation: "extend" })).ok, false);
+    assert.equal((await available(e, { operation: "stop" })).ok, false);
+    assert.equal(await prisma.now_group_members.count({ where: { user_id: { in: [business.id, suspended.id] } } }), 0);
+    assert.equal(await prisma.now_groups.count({ where: { id: { in: [...groups] }, chat_opened_at: { not: null } } }), 2);
+    const policy = await prisma.$queryRaw`SELECT count(*)::int AS protected FROM pg_class WHERE relname LIKE 'now_%' AND relrowsecurity`;
+    assert.equal(policy[0].protected, 8);
+  } finally {
+    const memberGroups = await prisma.now_group_members.findMany({ where: { user_id: { in: users } }, select: { group_id: true } });
+    memberGroups.forEach(({ group_id }) => groups.add(group_id));
+    await prisma.now_groups.deleteMany({ where: { id: { in: [...groups] } } });
+    await prisma.users.deleteMany({ where: { id: { in: users } } });
+    if (categoryId) await prisma.activity_categories.delete({ where: { id: categoryId } });
+    await prisma.$disconnect();
+  }
+});
 
 test("public and current-user query allowlists exclude security fields recursively", () => {
   const publicUser = selectRecord(rawUser, { ...projections.publicUserSelect, profiles: { select: projections.publicProfileSelect } });
@@ -404,6 +697,8 @@ test('protected API handlers reject requests before accessing data when the sess
     'next/server': { NextResponse: { json: (_body, options) => ({ status: options?.status ?? 200 }) } },
     'zod': { z: require('zod').z },
     '@/lib/session': session,
+    '@/lib/chat': load('lib/chat.ts'),
+    '@/server/chat-read': { markChatRead: unexpected },
     '@/lib/prisma': { prisma: new Proxy({}, { get: unexpected }) },
     '@/lib/prisma-generated': {},
     '@/lib/user-projections': projections,
@@ -445,6 +740,7 @@ function matchesWhere(row, where) {
     if ('isNot' in expected) return expected.isNot === null ? actual != null : !matchesWhere(actual, expected.isNot);
     if ('is' in expected) return expected.is === null ? actual == null : matchesWhere(actual, expected.is);
     if ('some' in expected) return actual.some(value => matchesWhere(value, expected.some));
+    if ('every' in expected) return actual.every(value => matchesWhere(value, expected.every));
     if ('none' in expected) return !actual.some(value => matchesWhere(value, expected.none));
     if ('in' in expected) return expected.mode === 'insensitive'
       ? expected.in.some(value => value.toLowerCase() === actual?.toLowerCase()) : expected.in.includes(actual);
@@ -530,6 +826,7 @@ function participationFixture(activity = activityFixture()) {
   let queue = Promise.resolve();
   const model = load('server/activity-participation.ts', {
     '@/server/content-access': access,
+    '@/server/now-commitments': { conflictsWithNowGroup: async () => false },
     '@/lib/prisma': { prisma: { $transaction: async (run, options) => {
       assert.equal(options.isolationLevel, 'ReadCommitted');
       let unlock;
@@ -1223,6 +1520,7 @@ test("Map queries accept eligible full plans but exclude restricted, past, cance
     "@/lib/discover": discoverRules, "@/lib/community-categories": {}, "@/lib/plans": planRules,
     "@/lib/prisma": {}, "@/lib/user-match": {}, "@/server/content-access": access, "@/server/queries": {},
     "@/server/business": {}, "@/server/connections": {}, "@/server/sprint-five": {},
+    "@/lib/now-mode": nowMode, "@/server/now-interests": {},
   });
   const now = new Date("2026-12-26T10:00:00Z");
   const filters = discoverRules.readDiscoverFilters(new URLSearchParams("time=seven&city=belgrade"));
@@ -1310,8 +1608,12 @@ test("host cancellation preserves history and historical plans reject editing", 
   activity.status = "CANCELLED";
   assert.equal((await actions.managePlan("host", activity.id, null)).status, "error");
   const expired = planMutationFixture({ start_time: new Date("2000-01-01") });
-  assert.equal((await expired.actions.managePlan("host", expired.activity.id, null)).status, "error");
-  assert.equal(expired.writes.length, 0);
+  assert.equal((await expired.actions.managePlan("guest", expired.activity.id, "end")).status, "error");
+  assert.equal((await expired.actions.managePlan("host", expired.activity.id, "end")).status, "success");
+  assert.equal(expired.writes[0].status, "COMPLETED");
+  const afterStart = planMutationFixture({ start_time: new Date("2000-01-01") });
+  assert.equal((await afterStart.actions.managePlan("host", afterStart.activity.id, null)).status, "success");
+  assert.equal(afterStart.writes[0].status, "CANCELLED");
 });
 
 const unifiedCreate = load("lib/create-content.ts", { "@/lib/plans": planRules });
@@ -1531,9 +1833,11 @@ test("connection requests serialize the sorted pair and only the recipient can a
   let row = null;
   let previous = Promise.resolve();
   const activeIds = new Set(["alice", "bob"]);
+  const notifications = [];
   const tx = {
     $executeRaw: async () => {},
     users: { findFirst: async ({ where }) => activeIds.has(where.id) && { id: where.id } },
+    notifications: { create: async ({ data }) => { notifications.push({ ...data }); } },
     connections: {
       findUnique: async () => row,
       create: async ({ data }) => { row = { ...data, accepted_at: null }; },
@@ -1543,6 +1847,7 @@ test("connection requests serialize the sorted pair and only the recipient can a
   };
   const { changeConnection } = load("server/connections.ts", {
     "@/lib/connections": connections, "@/server/content-access": access,
+    "@/server/chat-access": { hasConnectionNotificationTypes: async () => true },
     "@/server/sprint-five": { hasConnectionTables: async () => true },
     "@/lib/prisma": { prisma: { $transaction: (run) => {
       const next = previous.then(() => run(tx));
@@ -1560,6 +1865,9 @@ test("connection requests serialize the sorted pair and only the recipient can a
   assert.equal(await changeConnection("bob", "alice", "cancel"), false);
   assert.equal(await changeConnection("bob", "alice", "accept"), true);
   assert.equal(connections.connectionState("alice", row), "connected");
+  assert.deepEqual(notifications.map(({ actor_id, user_id, type }) => [actor_id, user_id, type]), [
+    ["alice", "bob", "CONNECTION_REQUESTED"], ["bob", "alice", "CONNECTION_ACCEPTED"],
+  ]);
   assert.equal(await changeConnection("bob", "alice", "remove"), true);
   assert.equal(row, null);
 });
@@ -1568,6 +1876,7 @@ test("connection counts exclude pending rows and unavailable users on both sides
   let predicate;
   const { connectionCount } = load("server/connections.ts", {
     "@/lib/connections": connections, "@/server/content-access": access,
+    "@/server/chat-access": {},
     "@/server/sprint-five": { hasConnectionTables: async () => true },
     "@/lib/prisma": { prisma: { connections: { count: async ({ where }) => { predicate = where; return 1; } } } },
   });
@@ -1741,6 +2050,255 @@ test("business invitation acceptance is bound to the authenticated recipient and
   assert.equal(ownerId, "recipient");
   assert.equal(await respondToBusinessInvite("recipient", businessId, true), false);
   assert.equal(transfers, 1);
+});
+
+test("team autocomplete requires an active owner and returns an exact visible username first", async () => {
+  const visible = activeUser({ id: "person", profiles: { profile_visibility: "PUBLIC" } });
+  let allowOwner = false;
+  let searches = 0;
+  const exact = { username: "alex", profiles: { full_name: "Alex Exact", avatar_url: null } };
+  const rest = { username: "alexandria", profiles: { full_name: "Alexandria", avatar_url: null } };
+  const { searchBusinessInviteCandidates } = load("server/business-access.ts", {
+    "@/server/content-access": access,
+    "@/lib/prisma": { prisma: {
+      $queryRaw: async () => [{ ready: true }],
+      business_profiles: { count: async ({ where }) => {
+        assert.equal(where.id, "venue");
+        assert.equal(where.owner_id, "owner");
+        assert.equal(where.owner.is.status, "ACTIVE");
+        return Number(allowOwner);
+      } },
+      users: {
+        findFirst: async ({ where, select }) => {
+          searches++;
+          assert.equal(matchesWhere({ ...visible, username: "alex" }, where), true);
+          assert.equal(matchesWhere({ ...visible, username: "alex", profiles: { profile_visibility: "PRIVATE" } }, where), false);
+          assert.equal(matchesWhere({ ...visible, username: "alex", blocks_blocks_blocked_idTousers: [{ blocker_id: "owner" }] }, where), false);
+          assert.equal(matchesWhere({ ...visible, username: "alex", status: "SUSPENDED" }, where), false);
+          return selectRecord({ ...privateFields, ...exact }, select);
+        },
+        findMany: async ({ where, take, select }) => {
+          assert.equal(take, 6);
+          assert.equal(where.AND[0].OR.length, 1);
+          assert.equal(where.AND[1].username.not, "alex");
+          return [selectRecord({ ...privateFields, ...rest }, select)];
+        },
+      },
+    } },
+  });
+  assert.equal((await searchBusinessInviteCandidates("owner", "venue", "@Alex")).length, 0);
+  assert.equal(searches, 0);
+  allowOwner = true;
+  const result = await searchBusinessInviteCandidates("owner", "venue", "@Alex");
+  assert.deepEqual(Array.from(result, ({ username }) => username), ["alex", "alexandria"]);
+  assert.deepEqual(Object.keys(result[0]).sort(), ["avatarUrl", "name", "username"]);
+});
+
+test("pending business notifications are scoped to the active recipient and current owner", async () => {
+  const { getBusinessInvites } = load("server/business-access.ts", {
+    "@/server/content-access": access,
+    "@/lib/prisma": { prisma: {
+      $queryRaw: async () => [{ ready: true }],
+      business_access: { findMany: async ({ where }) => {
+        assert.equal(where.user_id, "recipient");
+        assert.equal(where.accepted_at, null);
+        assert.equal(where.member.is.status, "ACTIVE");
+        assert.equal(matchesWhere(activeUser({ blocks_blocks_blocker_idTousers: [{ blocked_id: "recipient" }] }), where.business.is.owner.is), false);
+        return [
+          { inviter_id: "owner", business_id: "manager-offer", role: "MANAGER", business: { owner_id: "owner", name: "Synthetic venue" } },
+          { inviter_id: "owner", business_id: "transfer-offer", role: "OWNER", business: { owner_id: "owner", name: "Synthetic venue 2" } },
+          { inviter_id: "former-owner", business_id: "stale", role: "OWNER", business: { owner_id: "owner", name: "Synthetic venue 3" } },
+        ];
+      } },
+    } },
+  });
+  const invitations = await getBusinessInvites("recipient");
+  assert.deepEqual(Array.from(invitations, ({ businessId }) => businessId), ["manager-offer", "transfer-offer"]);
+  assert.deepEqual(Object.keys(invitations[0]).sort(), ["businessId", "name", "role"]);
+});
+
+test("business media uses only suitable public buckets and immutable object paths", async () => {
+  const buckets = [
+    { name: "avatars", public: false }, { name: "covers", public: true }, { name: "media", public: true },
+  ];
+  const uploads = [];
+  let id = 0;
+  const { uploadImage } = load("server/storage.ts", {
+    "node:crypto": { randomUUID: () => `upload-${++id}` },
+    "@/lib/supabase": { createAdminSupabaseClient: () => ({ storage: {
+      listBuckets: async () => ({ data: buckets }),
+      from: (bucket) => ({
+        upload: async (path, _, options) => { uploads.push({ bucket, path, options }); return {}; },
+        getPublicUrl: (path) => ({ data: { publicUrl: `https://example.invalid/${bucket}/${path}` } }),
+      }),
+    } }) },
+  });
+  const file = new File(["synthetic-image"], "Example.png", { type: "image/png" });
+  const logo = await uploadImage({ file, kind: "avatar", userId: "venue", publicOnly: true });
+  const banner = await uploadImage({ file, kind: "cover", userId: "venue", publicOnly: true });
+  assert.match(logo.url, /\/media\/avatar\/venue\/upload-1-example.png$/);
+  assert.match(banner.url, /\/covers\/cover\/venue\/upload-2-example.png$/);
+  assert.ok(uploads.every(({ options }) => !options.upsert));
+  buckets[1].public = false;
+  buckets[2].public = false;
+  await assert.rejects(uploadImage({ file, kind: "cover", userId: "venue", publicOnly: true }), /public Storage bucket/);
+  assert.equal(uploads.length, 2);
+});
+
+test("business profile images validate both uploads before writing either object", async () => {
+  const uploads = [];
+  const { uploadBusinessProfilePhotos } = load("server/business-media.ts", {
+    "@/lib/business-profile-media": load("lib/business-profile-media.ts"),
+    "@/lib/image-upload": load("lib/image-upload.ts"),
+    "@/server/storage": { uploadImage: async ({ kind, publicOnly }) => { uploads.push({ kind, publicOnly }); return { url: kind, path: kind }; } },
+  });
+  const form = new FormData();
+  form.set("logo", new File(["logo"], "logo.png", { type: "image/png" }));
+  form.set("cover", new File([Buffer.alloc(2 * 1024 * 1024 + 1)], "large.png", { type: "image/png" }));
+  await assert.rejects(uploadBusinessProfilePhotos(form, "venue"), /Invalid business profile image/);
+  form.set("cover", new File(["svg"], "banner.svg", { type: "image/svg+xml" }));
+  await assert.rejects(uploadBusinessProfilePhotos(form, "venue"), /Invalid business profile image/);
+  assert.equal(uploads.length, 0);
+  form.set("cover", new File(["cover"], "cover.webp", { type: "image/webp" }));
+  const result = await uploadBusinessProfilePhotos(form, "venue");
+  assert.equal(result.logo.url, "avatar");
+  assert.equal(result.cover.url, "cover");
+  assert.equal(uploads.length, 2);
+  assert.ok(uploads.every(({ publicOnly }) => publicOnly));
+  const textOnly = await uploadBusinessProfilePhotos(new FormData(), "venue");
+  assert.equal(textOnly.logo, undefined);
+  assert.equal(textOnly.cover, undefined);
+  assert.equal(uploads.length, 2);
+});
+
+const chat = load("lib/chat.ts");
+const chatId = "e8557f01-71ac-4e42-8ecf-bbda850af919";
+const messageId = "3dbe14a4-d482-4f40-9020-6aee0a1f0674";
+const chatPolicy = load("server/chat-access.ts", { "@/lib/chat": chat, "@/lib/prisma": {}, "@/server/content-access": access });
+
+test("chat access requires membership, honors both block directions and retains the plan audience check", () => {
+  const viewerId = "viewer";
+  const member = { user_id: viewerId, hidden_at: null, users: activeUser() };
+  const peer = { user_id: "peer", hidden_at: null, users: activeUser() };
+  const thread = { participants: [member, peer] };
+  assert.equal(matchesWhere(thread, chatPolicy.directChatWhere(viewerId)), true);
+  assert.equal(matchesWhere(thread, chatPolicy.directChatWhere("outsider")), false);
+  member.hidden_at = new Date();
+  assert.equal(matchesWhere(thread, chatPolicy.directChatWhere(viewerId)), false);
+  member.hidden_at = null;
+  for (const [relation, block] of [["blocks_blocks_blocker_idTousers", { blocked_id: viewerId }], ["blocks_blocks_blocked_idTousers", { blocker_id: viewerId }]]) {
+    peer.users = activeUser({ [relation]: [block] });
+    assert.equal(matchesWhere(thread, chatPolicy.directChatWhere(viewerId)), false);
+  }
+  peer.users = activeUser({ status: "SUSPENDED" });
+  assert.equal(matchesWhere(thread, chatPolicy.directChatWhere(viewerId)), false);
+
+  const activity = activityFixture({ activity_participants: [member] });
+  assert.equal(matchesWhere(activity, chatPolicy.planChatWhere(viewerId)), true);
+  assert.equal(matchesWhere(activity, chatPolicy.planChatWhere("outsider")), false);
+  assert.equal(matchesWhere({ ...activity, invite_visibility: "FOLLOWERS_FRIENDS" }, chatPolicy.planChatWhere(viewerId)), false);
+  const group = { users: activeUser(), visibility: "PRIVATE", owner_id: "owner", community_members: [member] };
+  assert.equal(matchesWhere(group, chatPolicy.communityChatWhere(viewerId)), true);
+  assert.equal(matchesWhere(group, chatPolicy.communityChatWhere("outsider")), false);
+});
+
+test("chat retries write exactly once and reject an unauthorized image before Storage", async () => {
+  let authorized = false;
+  let delivered = null;
+  let writes = 0;
+  let uploads = 0;
+  let queue = Promise.resolve();
+  const tx = {
+    $executeRaw: async () => {},
+    direct_message_threads: { findFirst: async () => authorized ? { _count: { participants: 2 } } : null, updateMany: async () => ({ count: 1 }) },
+    direct_messages: { findUnique: async () => delivered, create: async ({ data }) => { delivered = data; writes++; } },
+    direct_message_thread_participants: { updateMany: async () => ({ count: 0 }) },
+  };
+  const { sendDirectMessageAction } = load("actions/messages.ts", {
+    "next/cache": { revalidatePath: () => {} }, "@/lib/chat": chat, "@/server/chat-access": chatPolicy,
+    "@/server/content-access": access, "@/server/discover-map-invalidation": {}, "@/server/direct-messages": {},
+    "@/server/auth": { getCurrentUserOrRedirect: async () => ({ id: "viewer" }) },
+    "@/server/chat-media": { storeChatPhoto: async () => { uploads++; return { path: "image-path", url: "image-route" }; } },
+    "@/lib/prisma": { prisma: { $transaction: (run) => {
+      const result = queue.then(() => run(tx));
+      queue = result.catch(() => {});
+      return result;
+    } } },
+  });
+  const form = new FormData();
+  form.set("threadId", chatId);
+  form.set("messageId", messageId);
+  form.set("message", "Synthetic message");
+  form.set("image", new File(["photo"], "photo.png", { type: "image/png" }));
+  assert.equal((await sendDirectMessageAction(form)).ok, false);
+  assert.equal(uploads, 0);
+  authorized = true;
+  const result = await Promise.all([sendDirectMessageAction(form), sendDirectMessageAction(form)]);
+  assert.equal(result.every(({ ok }) => ok), true);
+  assert.equal(writes, 1);
+  assert.equal(uploads, 1);
+  assert.equal(delivered.sender_id, "viewer");
+});
+
+test("ordinary plan chat stays writable after its scheduled start and closes when the host ends or cancels it", async () => {
+  assert.equal(chatPolicy.planChatOpen("FULL"), true);
+  assert.equal(chatPolicy.planChatOpen("CANCELLED"), false);
+  assert.equal(chatPolicy.planChatOpen("COMPLETED"), false);
+  const form = new FormData();
+  form.set("planId", chatId);
+  form.set("messageId", messageId);
+  form.set("message", "Synthetic plan coordination");
+  let ready = false;
+  let eligible = false;
+  let status = "OPEN";
+  let writes = 0;
+  const tx = {
+    $executeRaw: async () => {}, $queryRaw: async () => [],
+    activities: { findFirst: async () => eligible ? { status, start_time: new Date("2000-01-01") } : null },
+    plan_chat_messages: { findUnique: async () => null, create: async () => { writes++; } },
+  };
+  const { sendPlanChatMessageAction } = load("actions/messages.ts", {
+    "next/cache": { revalidatePath: () => {} }, "@/lib/chat": chat,
+    "@/server/chat-access": { ...chatPolicy, hasPlanChat: async () => ready },
+    "@/server/content-access": access, "@/server/discover-map-invalidation": {}, "@/server/direct-messages": {}, "@/server/chat-media": {},
+    "@/server/auth": { getCurrentUserOrRedirect: async () => ({ id: "viewer" }) },
+    "@/lib/prisma": { prisma: { $transaction: (run) => run(tx) } },
+  });
+  assert.equal((await sendPlanChatMessageAction(form)).ok, false);
+  ready = true;
+  assert.equal((await sendPlanChatMessageAction(form)).ok, false);
+  eligible = true;
+  status = "CANCELLED";
+  assert.equal((await sendPlanChatMessageAction(form)).ok, false);
+  status = "FULL";
+  assert.equal((await sendPlanChatMessageAction(form)).ok, true);
+  status = "COMPLETED";
+  assert.equal((await sendPlanChatMessageAction(form)).ok, false);
+  assert.equal(writes, 1);
+});
+
+test("read-state writes are scoped to an authorized message and advance monotonically", async () => {
+  let matching = false;
+  let query;
+  const tx = {
+    direct_messages: { count: async ({ where }) => {
+      assert.equal(where.id, messageId);
+      assert.equal(where.thread_id, chatId);
+      assert.equal(where.direct_message_threads.is.AND[0].participants.some.hidden_at, null);
+      return Number(matching);
+    } },
+    $executeRaw: async (strings, ...parameters) => { query = { strings: strings.join("?"), parameters }; },
+  };
+  const { markChatRead } = load("server/chat-read.ts", { "@/lib/prisma": { prisma: { $transaction: (run) => run(tx) } },
+    "@/server/chat-access": chatPolicy, "@/server/content-access": access });
+  assert.equal(await markChatRead("viewer", "dm", chatId, messageId), false);
+  assert.equal(query, undefined);
+  matching = true;
+  assert.equal(await markChatRead("viewer", "dm", chatId, messageId), true);
+  assert.match(query.strings, /GREATEST\(p.last_read_at, m.created_at\)/);
+  assert.deepEqual(query.parameters, [chatId, "viewer", messageId]);
+  assert.equal(chat.normalizeSharedPlanLink(`https://irl.example/activity/${chatId}?from=home`, "https://irl.example"), `/activity/${chatId}`);
+  assert.equal(chat.sharedPlanId(`https://elsewhere.example/activity/${chatId}`), null);
 });
 
 const signupUser = { id: "provider-user", email: "test@example.invalid", email_confirmed_at: "2026-12-27" };

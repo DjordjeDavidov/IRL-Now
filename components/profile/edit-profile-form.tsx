@@ -3,14 +3,14 @@
 import { useActionState, useEffect, useState } from "react";
 import { useDraftGuard } from "@/components/create/draft-guard";
 import { CityFields } from "@/components/location/location-picker";
+import { InterestPicker } from "@/components/now/interest-picker";
 import { PlanHeading } from "@/components/plans/plan-shell-heading";
 import buttons from "@/components/plans/plans.module.css";
 import type { FormState } from "@/lib/validation";
 import type { toEditProfileUser } from "@/lib/user-projections";
+import type { CatalogInterest } from "@/lib/now-mode";
 import { ProfileAvatar } from "./profile-avatar";
 import styles from "./profile-sprint.module.css";
-
-const limit = 50;
 
 function PhotoInput({ label, preview, name, file, onChoose }: {
   label: string; preview: string | null; name: string; file?: File; onChoose: (file?: File) => void;
@@ -33,27 +33,23 @@ function PhotoInput({ label, preview, name, file, onChoose }: {
   </label>;
 }
 
-export function EditProfileForm({ action, user, interests, selected }: {
+export function EditProfileForm({ action, user, interests, selected, favorites }: {
   action: (state: FormState, form: FormData) => Promise<FormState>;
-  user: ReturnType<typeof toEditProfileUser>; interests: { id: string; name: string }[]; selected: string[];
+  user: ReturnType<typeof toEditProfileUser>; interests: CatalogInterest[]; selected: string[]; favorites?: string[];
 }) {
   const [avatar, setAvatar] = useState<File>();
   const [banner, setBanner] = useState<File>();
   const [dirty, setDirty] = useState(false);
-  const [chosen, setChosen] = useState(selected);
-  const [interestSearch, setInterestSearch] = useState("");
   const [name, setName] = useState(user.profile?.full_name ?? "");
   const [username, setUsername] = useState(user.username);
   const [bio, setBio] = useState(user.profile?.bio ?? "");
   const [state, submit, pending] = useActionState(action, { message: "" });
   const { discardDialog, leave } = useDraftGuard({ dirty, pending }, "/profile");
-  const filtered = interests.filter(({ name }) => name.toLowerCase().includes(interestSearch.trim().toLowerCase()));
   return <div className={styles.page}>
     <PlanHeading title="Edit profile" back="/profile" />
     <form className={styles.form} onChange={() => setDirty(true)} action={(form) => {
       if (avatar) form.set("avatar", avatar);
       if (banner) form.set("banner", banner);
-      chosen.forEach((id) => form.append("interest_ids", id));
       submit(form);
     }}>
       <input name="edit_interests" value="yes" type="hidden" />
@@ -80,19 +76,8 @@ export function EditProfileForm({ action, user, interests, selected }: {
       </div>
       <section className={styles.panel}>
         <h2>Interests</h2>
-        <label className={styles.field}>Find an interest<input className={styles.input} type="search" value={interestSearch} onChange={(event) => {
-          event.stopPropagation();
-          setInterestSearch(event.target.value);
-        }} /></label>
-        <p className={styles.meta}>{chosen.length} selected</p>
-        <fieldset className={styles.chips}>
-          <legend className="sr-only">Choose your interests</legend>
-          {filtered.map(({ id, name }) => <label key={id}>
-            <input type="checkbox" checked={chosen.includes(id)} disabled={chosen.length >= limit && !chosen.includes(id)}
-              onChange={(event) => setChosen(event.target.checked ? [...chosen, id] : chosen.filter((value) => value !== id))} />{name}
-          </label>)}
-        </fieldset>
-        {!filtered.length && <p className={styles.meta}>No interests match.</p>}
+        <InterestPicker catalog={interests} name="interest_ids" initial={selected} favorites={favorites}
+          suggestions={Boolean(favorites)} onChange={() => setDirty(true)} onFavoritesChange={() => setDirty(true)} />
         {state.errors?.interest_ids?.[0] && <p className={styles.error}>{state.errors.interest_ids[0]}</p>}
       </section>
       {state.message && <p role="alert" className={styles.error}>{state.message}</p>}

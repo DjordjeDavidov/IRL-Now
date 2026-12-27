@@ -244,7 +244,7 @@ export function Navbar({ user, logoutAction }: NavbarProps) {
             href="/activity"
           >
             <Heart className="h-4.5 w-4.5" />
-            <UnreadBadge count={unreadForUser?.activityUnreadCount ?? 0} max={99} />
+            <UnreadBadge count={(unreadForUser?.activityUnreadCount ?? 0) + (unreadForUser?.pendingBusinessInviteCount ?? 0) + (unreadForUser?.pendingSmartInviteCount ?? 0)} max={99} />
           </Link>
           <div className="relative" ref={profileMenuTriggerWrapperRef}>
             <button

@@ -1,34 +1,21 @@
-import { NextRequest, NextResponse } from "next/server";
-import { visibleCommunityWhere } from "@/server/content-access";
-import { prisma } from "@/lib/prisma";
+import { NextResponse } from "next/server";
+import { chatIdPattern } from "@/lib/chat";
 import { getSessionUserId } from "@/lib/session";
-import { markCommunityChatAsRead, markDirectThreadAsRead } from "@/server/direct-messages";
+import { markChatRead } from "@/server/chat-read";
 
-export async function POST(request: NextRequest) {
-  const userId = await getSessionUserId();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export async function POST(request: Request) {
+  const viewer = await getSessionUserId();
+  if (!viewer) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => null);
-  const chatId = body?.chatId as string | undefined;
-  const chatType = body?.chatType as "dm" | "community" | undefined;
-
-  if (typeof chatId !== "string" || !/^[0-9a-f-]{36}$/i.test(chatId) || (chatType !== "dm" && chatType !== "community")) {
-    return NextResponse.json({ error: "Chat id and chat type are required." }, { status: 400 });
+  const { chatId, chatType, through } = body ?? {};
+  if (typeof chatId !== "string" || !chatIdPattern.test(chatId) || typeof through !== "string" || !chatIdPattern.test(through) ||
+      (chatType !== "dm" && chatType !== "community" && chatType !== "plan" && chatType !== "smart")) {
+    return NextResponse.json({ error: "A chat and a displayed message are required." }, { status: 400 });
   }
-
   try {
-    if (chatType === "dm") {
-      await markDirectThreadAsRead(userId, chatId);
-    } else {
-      const community = await prisma.communities.findUnique({
-        where: { id: chatId, AND: [visibleCommunityWhere(userId)], community_members: { some: { user_id: userId } } },
-        select: { id: true },
-      });
-      if (!community) return NextResponse.json({ error: "Chat unavailable." }, { status: 404 });
-      await markCommunityChatAsRead(userId, chatId);
-    }
+    if (!await markChatRead(viewer, chatType, chatId, through)) return NextResponse.json({ error: "Chat unavailable." }, { status: 404 });
+    return NextResponse.json({ ok: true });
   } catch {
-    return NextResponse.json({ error: "Unable to update chat read state." }, { status: 500 });
+    return NextResponse.json({ error: "Unable to update chat read state." }, { status: 503 });
   }
-
-  return NextResponse.json({ ok: true });
 }

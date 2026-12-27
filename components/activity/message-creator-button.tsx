@@ -26,6 +26,7 @@ export function MessageCreatorButton({ creatorId, className, label = "Message cr
           startTransition(async () => {
             try {
               const result = await getOrCreateDirectConversationAction(creatorId);
+              if (!result.threadId) { setError("This conversation is unavailable."); return; }
               router.push(`/chats/${result.threadId}`);
               router.refresh();
             } catch {

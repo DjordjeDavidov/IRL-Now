@@ -1,13 +1,17 @@
 import Link from "next/link";
+import { CalendarDays, CalendarPlus, ExternalLink, Mail, Pencil, Users } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { saveBusinessAction } from "@/actions/business";
 import { BusinessAccessButton, BusinessNotificationPreference, InviteBusinessMember } from "@/components/business/business-access-form";
 import { BusinessProfileForm } from "@/components/business/business-forms";
 import { BusinessManagementShell } from "@/components/business/business-management-shell";
+import review from "@/components/business/business-review.module.css";
+import { PlanCover } from "@/components/plans/plan-media";
 import { PlanHeading } from "@/components/plans/plan-shell";
 import buttons from "@/components/plans/plans.module.css";
+import { ProfileAvatar } from "@/components/profile/profile-avatar";
 import styles from "@/components/profile/profile-sprint.module.css";
-import { businessEventHref } from "@/lib/business";
+import { businessEventHref, businessNameForCategory } from "@/lib/business";
 import { formatDiscoverDate } from "@/lib/discover";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserOrRedirect } from "@/server/auth";
@@ -31,20 +35,27 @@ export default async function ManageBusinessPage({ params }: { params: Promise<{
       where: { business_id_user_id: { business_id: id, user_id: viewer.id } }, select: { email_updates: true },
     }) : null,
   ]);
+  const managesTeam = roles && ownsBusiness;
+  const team = access.filter((member) => member.accepted_at);
+  const pending = access.filter((member) => !member.accepted_at);
   return <BusinessManagementShell viewer={viewer}><div className={styles.page}>
     <PlanHeading title={business?.name ?? "Create business profile"} back="/business/manage" />
-    {business && <div className={styles.actions}>
-      <span className={styles.meta}>{ownsBusiness ? "Owner" : "Manager"} · Unverified business</span>
-      <Link href={`/business/${id}`} className={buttons.secondary}>Public profile</Link>
-      <Link href={`/business/manage/${id}/events/new`} className={buttons.primary}>Create event</Link>
-    </div>}
-    {business || await hasBusinessTables()
-      ? <BusinessProfileForm action={saveBusinessAction.bind(null, business?.id ?? null)} initial={{
-        name: business?.name ?? "", category: business?.category ?? "", description: business?.description ?? "",
-        address: business?.address ?? "", website: business?.website_url ?? "", contact: business?.public_contact ?? "",
-      }} />
-      : <p className={styles.panel}>Business profiles require the pending database update.</p>}
-    {business && <section className={styles.panel}>
+    {business && <section className={`${styles.panel} ${review.hero}`} aria-label="Business dashboard">
+      {business.cover_url && <PlanCover url={business.cover_url} className={styles.cover} />}
+      <div className={styles.rowName}><ProfileAvatar name={business.name} image={business.logo_url} large />
+        <div><strong>{businessNameForCategory(business.category)} · {business.city}</strong>
+          <p className={styles.meta}>{ownsBusiness ? "Owner" : "Manager"} · Unverified business</p></div>
+      </div>
+      <nav className={review.shortcuts} aria-label="Business actions">
+        <Link className={review.shortcut} href={`/business/manage/${id}/events/new`}><CalendarPlus aria-hidden />Create event</Link>
+        <Link className={review.shortcut} href="#manage-events"><CalendarDays aria-hidden />Manage events</Link>
+        <Link className={review.shortcut} href={`/business/${id}`}><ExternalLink aria-hidden />View public profile</Link>
+        <Link className={review.shortcut} href="#edit-business"><Pencil aria-hidden />Edit business profile</Link>
+        {managesTeam && <Link className={review.shortcut} href="#manage-team"><Users aria-hidden />Manage team</Link>}
+        {(managesTeam || viewer.profile?.full_name) && <Link className={review.shortcut} href={managesTeam ? "#pending-invitations" : "/business/manage#business-invitations"}><Mail aria-hidden />Pending invitations{managesTeam && pending.length > 0 ? ` (${pending.length})` : ""}</Link>}
+      </nav>
+    </section>}
+    {business && <section id="manage-events" className={`${styles.panel} ${review.section}`}>
       <h2>Business events</h2>
       {business.events.map((event) => <div className={styles.row} key={event.id}>
         <div><Link className={styles.textLink} href={businessEventHref(id, event.id)}>{event.title}</Link>
@@ -53,18 +64,33 @@ export default async function ManageBusinessPage({ params }: { params: Promise<{
       </div>)}
       {!business.events.length && <p className={styles.meta}>No events published yet.</p>}
     </section>}
+    {(business || await hasBusinessTables()) ? <div id="edit-business" className={review.section}>
+      <BusinessProfileForm key={`${business?.logo_url ?? ""}:${business?.cover_url ?? ""}`}
+        action={saveBusinessAction.bind(null, business?.id ?? null)} initial={{
+          name: business?.name ?? "", category: business?.category ?? "", description: business?.description ?? "",
+          address: business?.address ?? "", website: business?.website_url ?? "", contact: business?.public_contact ?? "",
+          logo: business?.logo_url ?? "", cover: business?.cover_url ?? "",
+        }} />
+    </div> : <p className={styles.panel}>Business profiles require the pending database update.</p>}
     {roles && <section className={styles.panel}>
       <h2>Notification preferences</h2>
       <BusinessNotificationPreference id={id} enabled={preference?.email_updates ?? false} />
     </section>}
-    {roles && ownsBusiness && <section className={styles.panel}>
-      <h2>Business access</h2>
+    {managesTeam && <section id="manage-team" className={`${styles.panel} ${review.section}`}>
+      <h2>Manage team</h2>
       <InviteBusinessMember id={id} />
-      {access.map((member) => <div className={styles.row} key={member.user_id}>
-        <div><strong>@{member.member.username}</strong><p className={styles.meta}>
-          {member.accepted_at ? "Manager" : member.role === "OWNER" ? "Ownership offer pending" : "Manager invitation pending"}
-        </p></div>
-        <BusinessAccessButton id={id} userId={member.user_id} operation="remove" label={member.accepted_at ? "Revoke access" : "Cancel invitation"} />
+      {!team.length && <p className={styles.meta}>No managers have accepted access.</p>}
+      {team.map((member) => <div className={styles.row} key={member.user_id}>
+        <div><strong>@{member.member.username}</strong><p className={styles.meta}>Manager</p></div>
+        <BusinessAccessButton id={id} userId={member.user_id} operation="remove" label="Revoke access" />
+      </div>)}
+    </section>}
+    {managesTeam && <section id="pending-invitations" className={`${styles.panel} ${review.section}`}>
+      <h2>Sent invitations</h2>
+      {!pending.length && <p className={styles.meta}>No invitations awaiting a response.</p>}
+      {pending.map((member) => <div className={styles.row} key={member.user_id}>
+        <div><strong>@{member.member.username}</strong><p className={styles.meta}>{member.role === "OWNER" ? "Ownership transfer" : "Manager invitation"}</p></div>
+        <BusinessAccessButton id={id} userId={member.user_id} operation="remove" label="Cancel invitation" />
       </div>)}
     </section>}
   </div></BusinessManagementShell>;

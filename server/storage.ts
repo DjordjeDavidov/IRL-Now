@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { createAdminSupabaseClient } from "@/lib/supabase";
 
 type UploadKind = "avatar" | "cover" | "post" | "community";
@@ -12,10 +13,12 @@ export async function uploadImage({
   file,
   userId,
   kind,
+  publicOnly = false,
 }: {
   file: File;
   userId: string;
   kind: UploadKind;
+  publicOnly?: boolean;
 }) {
   const client = createAdminSupabaseClient();
   const { data: buckets, error: bucketError } = await client.storage.listBuckets();
@@ -33,15 +36,17 @@ export async function uploadImage({
         ? ["community", "communities", "media", "uploads", "images"]
       : ["posts", "post", "media", "uploads", "images"];
 
-  const bucket =
-    buckets.find((item) => preferredNames.some((keyword) => item.name.includes(keyword))) ??
-    buckets[0];
+  const eligible = publicOnly ? buckets.filter((item) => item.public) : buckets;
+  const bucket = publicOnly
+    ? preferredNames.map((name) => eligible.find((item) => item.name === name)).find(Boolean)
+    : eligible.find((item) => preferredNames.some((keyword) => item.name.includes(keyword))) ?? eligible[0];
+  if (!bucket) throw new Error("No suitable public Storage bucket is configured for this image.");
 
-  const path = `${kind}/${userId}/${Date.now()}-${sanitizeFileName(file.name || `${kind}.jpg`)}`;
+  const path = `${kind}/${userId}/${publicOnly ? randomUUID() : Date.now()}-${sanitizeFileName(file.name || `${kind}.jpg`)}`;
   const bytes = Buffer.from(await file.arrayBuffer());
   const { error } = await client.storage.from(bucket.name).upload(path, bytes, {
     contentType: file.type || "application/octet-stream",
-    upsert: true,
+    upsert: !publicOnly,
   });
 
   if (error) {

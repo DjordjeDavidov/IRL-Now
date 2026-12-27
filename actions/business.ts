@@ -9,7 +9,7 @@ import type { InteractionState } from "@/lib/interaction-state";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { hasBusinessAccessTables, managedBusinessWhere, withinBusiness } from "@/server/business-access";
 import { confirmedBusinessLocation } from "@/server/business-location";
-import { uploadBusinessPhoto } from "@/server/business-media";
+import { uploadBusinessPhoto, uploadBusinessProfilePhotos } from "@/server/business-media";
 import { invalidateDiscoverMap } from "@/server/discover-map-invalidation";
 import { hasCompletedBusinessOnboarding } from "@/server/onboarding";
 import { activityIdPattern } from "@/server/plan-queries";
@@ -44,10 +44,7 @@ export async function saveBusinessAction(id: string | null, _: InteractionState,
     if ((!existing || existing.address !== data.address || receipt) && !location) {
       return error("Choose the public business address from the location suggestions.");
     }
-    const [logo, cover] = await Promise.all([
-      uploadBusinessPhoto(form.get("logo"), businessId, "avatar"),
-      uploadBusinessPhoto(form.get("cover"), businessId, "cover"),
-    ]);
+    const { logo, cover } = await uploadBusinessProfilePhotos(form, businessId);
     const fields = {
       name: data.name, category: data.category, description: data.description, website_url: data.website || null,
       public_contact: data.contact || null, logo_url: logo?.url, cover_url: cover?.url,

@@ -1,4 +1,10 @@
 import { toNavbarUser, toSettingsUser } from "@/lib/user-projections";
+import Link from "next/link";
+import { BusinessManagementShell } from "@/components/business/business-management-shell";
+import { PlanHeading } from "@/components/plans/plan-shell";
+import styles from "@/components/profile/profile-sprint.module.css";
+import { hasCompletedBusinessOnboarding } from "@/server/onboarding";
+import { redirect } from "next/navigation";
 import { logoutAction } from "@/actions/feed";
 import { isSupabaseAuthEnabled } from "@/lib/auth/config";
 import { changePasswordAction } from "@/actions/auth";
@@ -13,6 +19,20 @@ import { updateSettingsAction } from "@/actions/profile";
 
 export default async function SettingsPage() {
   const currentUser = await getCurrentUserOrRedirect();
+  if (!currentUser.profile?.full_name) {
+    if (!await hasCompletedBusinessOnboarding(currentUser.id)) redirect("/onboarding");
+    return <BusinessManagementShell viewer={currentUser}>
+      <div className={styles.page}>
+        <PlanHeading title="Account settings" back="/business/manage" />
+        <section className={styles.panel}>
+          <h2>Sign-in email</h2>
+          <p className={styles.meta}>{currentUser.email}</p>
+        </section>
+        <PasswordChangeForm action={changePasswordAction} />
+        <Link href="/onboarding?personal=1" className={styles.textLink}>Create a personal profile</Link>
+      </div>
+    </BusinessManagementShell>;
+  }
   const data = await getOnboardingData();
 
   return (

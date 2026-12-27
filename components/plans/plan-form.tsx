@@ -23,6 +23,7 @@ export type PlanFormProps = {
   categories: { id: string; name: string; slug: string }[];
   communities: { id: string; name: string }[];
   pinAvailable?: boolean;
+  linkedBusiness?: { kind: "event" | "venue"; id: string; title: string };
   edit?: { imageUrl: string | null; count: number; visibility: string; canUpload: boolean };
   back: string;
   communityContext?: CreateCommunity | null;
@@ -44,7 +45,7 @@ function Field({ label, field, error, children }: {
   );
 }
 
-export function PlanForm({ action, initial, categories, communities, pinAvailable, edit, back, communityContext, wizardStep, onStepChange, onStatusChange, onExit }: PlanFormProps) {
+export function PlanForm({ action, initial, categories, communities, pinAvailable, linkedBusiness, edit, back, communityContext, wizardStep, onStepChange, onStatusChange, onExit }: PlanFormProps) {
   const [values, setValues] = useState(initial);
   const [localStep, setLocalStep] = useState(0);
   const step = wizardStep ?? localStep;
@@ -62,6 +63,7 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
   const [attempted, setAttempted] = useState<string | null>(null);
   const draftVersion = JSON.stringify([values, image?.url]);
   const confirmTitle = useId();
+  const linkedBusinessNote = linkedBusiness && <p className={styles.muted}>Linked business {linkedBusiness.kind} · {linkedBusiness.title}</p>;
   const category = categories.find(({ id }) => id === values.categoryId);
   const community = communityContext ?? communities.find(({ id }) => id === values.communityId);
   const start = planDateTime(values.day, values.time);
@@ -82,6 +84,7 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
     const payload = new FormData();
     for (const [key, value] of Object.entries(values)) if (value !== undefined) payload.set(key, value);
     if (image && coverAllowed) payload.set("image", image.file);
+    if (linkedBusiness) payload.set(linkedBusiness.kind === "event" ? "businessEventId" : "businessVenueId", linkedBusiness.id);
     try {
       return await action(previous, payload);
     } finally {
@@ -355,6 +358,7 @@ export function PlanForm({ action, initial, categories, communities, pinAvailabl
         <section className={styles.sideGrid}>
           <div className={styles.panel}>
             <h2 tabIndex={-1} ref={stepHeading}>Review plan</h2>
+            {linkedBusinessNote}
             <div className={styles.reviewRow}><div><strong>Basics</strong><p>{values.title} · {category?.name}</p></div><button type="button" className={styles.textButton} onClick={() => setStep(0)}>Edit basics</button></div>
             <div className={styles.reviewRow}><div><strong>When & where</strong><p className={styles.factsLine}><CalendarDays aria-hidden="true" />{start && formatPlanDate(start)}</p><p className={styles.factsLine}><MapPin aria-hidden="true" />{values.venue} · {values.city}</p>{values.publicPin && <p className={styles.muted}>Public map pin selected</p>}</div><button type="button" className={styles.textButton} onClick={() => setStep(1)}>Edit time and place</button></div>
             <div className={styles.reviewRow}><div><strong>People</strong><p>{values.capacity} spots including the host · {visibility}</p></div><button type="button" className={styles.textButton} onClick={() => setStep(2)}>Edit people</button></div>

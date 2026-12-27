@@ -1,23 +1,21 @@
-import { toNavbarUser, toEditProfileUser } from "@/lib/user-projections";
+import { redirect } from "next/navigation";
+import { signedInDestination } from "@/server/onboarding";
+import { toEditProfileUser } from "@/lib/user-projections";
 import { editProfileAction } from "@/actions/profile";
-import { logoutAction } from "@/actions/feed";
-import { MobileNav } from "@/components/mobile-nav";
-import { Navbar } from "@/components/navbar";
+import { PlanShell } from "@/components/plans/plan-shell";
 import { EditProfileForm } from "@/components/profile/edit-profile-form";
+import { prisma } from "@/lib/prisma";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 
 export default async function EditProfilePage() {
-  const currentUser = await getCurrentUserOrRedirect();
-
-  return (
-    <div className="app-shell">
-      <div className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-28 pt-4 sm:px-6 lg:px-8 lg:pb-12">
-        <Navbar user={toNavbarUser(currentUser)} logoutAction={logoutAction} />
-        <div className="py-8">
-          <EditProfileForm action={editProfileAction} user={toEditProfileUser(currentUser)} />
-        </div>
-        <MobileNav />
-      </div>
-    </div>
-  );
+  const viewer = await getCurrentUserOrRedirect();
+  if (!viewer.profile?.full_name) redirect(await signedInDestination(viewer.id, null));
+  const [interests, chosen] = await Promise.all([
+    prisma.interests.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.user_interests.findMany({ where: { user_id: viewer.id }, select: { interest_id: true } }),
+  ]);
+  return <PlanShell viewer={viewer}>
+    <EditProfileForm action={editProfileAction} user={toEditProfileUser(viewer)}
+      interests={interests} selected={chosen.map(({ interest_id }) => interest_id)} />
+  </PlanShell>;
 }

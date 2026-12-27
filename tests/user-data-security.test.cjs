@@ -27,6 +27,7 @@ function load(file, mocks = {}) {
       if (name in mocks) return mocks[name];
       if (name === "server-only") return {};
       if (name === "@/lib/auth/config") return { isSupabaseAuthEnabled: () => false };
+      if (name === "@/server/onboarding") return { signedInDestination: async (_id, name) => name ? "/home" : "/onboarding" };
       throw new Error(`Unexpected dependency: ${name}`);
     },
   }, { filename: file });
@@ -441,7 +442,8 @@ function matchesWhere(row, where) {
     if (key === 'OR') return expected.some(condition => matchesWhere(row, condition));
     const actual = row[key];
     if (expected === null || typeof expected !== 'object') return actual === expected;
-    if ('is' in expected) return matchesWhere(actual, expected.is);
+    if ('isNot' in expected) return expected.isNot === null ? actual != null : !matchesWhere(actual, expected.isNot);
+    if ('is' in expected) return expected.is === null ? actual == null : matchesWhere(actual, expected.is);
     if ('some' in expected) return actual.some(value => matchesWhere(value, expected.some));
     if ('none' in expected) return !actual.some(value => matchesWhere(value, expected.none));
     if ('in' in expected) return expected.mode === 'insensitive'
@@ -1220,6 +1222,7 @@ test("Map queries accept eligible full plans but exclude restricted, past, cance
   const { discoverPlanWhere } = load("server/discover.ts", {
     "@/lib/discover": discoverRules, "@/lib/community-categories": {}, "@/lib/plans": planRules,
     "@/lib/prisma": {}, "@/lib/user-match": {}, "@/server/content-access": access, "@/server/queries": {},
+    "@/server/business": {}, "@/server/connections": {}, "@/server/sprint-five": {},
   });
   const now = new Date("2026-12-26T10:00:00Z");
   const filters = discoverRules.readDiscoverFilters(new URLSearchParams("time=seven&city=belgrade"));
@@ -1508,14 +1511,286 @@ test("navigation URLs use the authorized destination, encode text and never incl
 test("public heat is empty for no plans and contributes once per plan rather than per venue or participant", () => {
   assert.equal(discoverRules.publicPlanHeatFeatures([]).features.length, 0);
   const plans = [
-    { id: "one", point: { longitude: 20.45, latitude: 44.81 }, count: 8 },
-    { id: "two", point: { longitude: 20.45, latitude: 44.81 }, count: 2 },
+    { id: "one", type: "plan", point: { longitude: 20.45, latitude: 44.81 }, count: 8 },
+    { id: "two", type: "plan", point: { longitude: 20.45, latitude: 44.81 }, count: 2 },
+    { id: "event", type: "business-event", point: { longitude: 20.45, latitude: 44.81 } },
   ];
   const result = discoverRules.publicPlanHeatFeatures([{ id: "one", plans }]);
   assert.equal(result.features.length, 2);
   assert.equal(JSON.stringify(result.features[0].geometry.coordinates), "[20.45,44.81]");
   assert.doesNotMatch(JSON.stringify(result), /count|private/);
   assert.equal(discoverRules.readDiscoverFilters(new URLSearchParams("view=map&city=place:London|United Kingdom")).view, "list");
+});
+
+const connections = load("lib/connections.ts");
+const businesses = load("lib/business.ts", { zod: require("zod") });
+const onboarding = load("lib/onboarding.ts", { zod: require("zod"), "@/lib/business": businesses });
+const management = load("server/business-access.ts", { "@/lib/prisma": {}, "@/server/content-access": access });
+
+test("connection requests serialize the sorted pair and only the recipient can accept", async () => {
+  let row = null;
+  let previous = Promise.resolve();
+  const activeIds = new Set(["alice", "bob"]);
+  const tx = {
+    $executeRaw: async () => {},
+    users: { findFirst: async ({ where }) => activeIds.has(where.id) && { id: where.id } },
+    connections: {
+      findUnique: async () => row,
+      create: async ({ data }) => { row = { ...data, accepted_at: null }; },
+      update: async ({ data }) => { row = { ...row, ...data }; },
+      delete: async () => { row = null; },
+    },
+  };
+  const { changeConnection } = load("server/connections.ts", {
+    "@/lib/connections": connections, "@/server/content-access": access,
+    "@/server/sprint-five": { hasConnectionTables: async () => true },
+    "@/lib/prisma": { prisma: { $transaction: (run) => {
+      const next = previous.then(() => run(tx));
+      previous = next.catch(() => {});
+      return next;
+    } } },
+  });
+  assert.equal(JSON.stringify(connections.connectionPair("Bob", "Alice")), '{"user_low_id":"alice","user_high_id":"bob"}');
+  assert.equal(await changeConnection("alice", "ALICE", "request"), false);
+  assert.equal(await changeConnection("alice", "suspended", "request"), false);
+  assert.deepEqual(await Promise.all([
+    changeConnection("alice", "bob", "request"), changeConnection("bob", "alice", "request"),
+  ]), [true, false]);
+  assert.equal(await changeConnection("alice", "bob", "accept"), false);
+  assert.equal(await changeConnection("bob", "alice", "cancel"), false);
+  assert.equal(await changeConnection("bob", "alice", "accept"), true);
+  assert.equal(connections.connectionState("alice", row), "connected");
+  assert.equal(await changeConnection("bob", "alice", "remove"), true);
+  assert.equal(row, null);
+});
+
+test("connection counts exclude pending rows and unavailable users on both sides of the pair", async () => {
+  let predicate;
+  const { connectionCount } = load("server/connections.ts", {
+    "@/lib/connections": connections, "@/server/content-access": access,
+    "@/server/sprint-five": { hasConnectionTables: async () => true },
+    "@/lib/prisma": { prisma: { connections: { count: async ({ where }) => { predicate = where; return 1; } } } },
+  });
+  assert.equal(await connectionCount("alice"), 1);
+  assert.equal(predicate.accepted_at.not, null);
+  assert.equal(predicate.OR[0].user_low_id, "alice");
+  assert.equal(predicate.OR[1].user_high_id, "alice");
+  for (const user of [predicate.OR[0].high, predicate.OR[1].low]) {
+    assert.equal(user.status, "ACTIVE");
+    assert.equal(user.blocks_blocks_blocked_idTousers.none.blocker_id, "alice");
+    assert.equal(user.blocks_blocks_blocker_idTousers.none.blocked_id, "alice");
+  }
+});
+
+test("business published links reject unsafe protocols and event dates reject invalid and ambiguous wall times", () => {
+  const profile = { name: "Avala Studio", category: "culture", description: "", address: "Belgrade", website: "https://example.org", contact: "" };
+  assert.equal(businesses.businessFields.safeParse(profile).success, true);
+  for (const website of ["javascript:alert(1)", "https://user:secret@example.org", "//example.org"]) {
+    assert.equal(businesses.businessFields.safeParse({ ...profile, website }).success, false);
+  }
+  assert.equal(businesses.businessEventInstant("2027-01-02", "17:30", "Europe/Belgrade").toISOString(), "2027-01-02T16:30:00.000Z");
+  assert.equal(businesses.businessEventInstant("2027-01-02", "17:30", "Asia/Kathmandu").toISOString(), "2027-01-02T11:45:00.000Z");
+  assert.equal(businesses.businessEventInstant("2027-03-28", "02:30", "Europe/Belgrade"), null);
+  assert.equal(businesses.businessEventInstant("2027-10-31", "02:30", "Europe/Belgrade"), null);
+  assert.equal(businesses.businessEventInstant("2027-01-02", "17:30", "Invalid/Zone"), null);
+});
+
+test("business ownership queries require the active owner, and public views apply reciprocal blocks", async () => {
+  let managed;
+  const { findManagedBusiness, publicBusinessWhere } = load("server/business.ts", {
+    "@/lib/prisma": { prisma: { business_profiles: { findFirst: async ({ where }) => { managed = where; return null; } } } },
+    "@/server/sprint-five": { hasBusinessTables: async () => true }, "@/server/content-access": access,
+    "@/server/business-access": { ...management, hasBusinessAccessTables: async () => false },
+  });
+  await findManagedBusiness("owner-id", "business-id");
+  assert.equal(managed.id, "business-id");
+  assert.equal(managed.OR[0].owner_id, "owner-id");
+  assert.equal(managed.owner.is.status, "ACTIVE");
+  const publicWhere = publicBusinessWhere("viewer-id").owner.is;
+  assert.equal(publicWhere.blocks_blocks_blocked_idTousers.none.blocker_id, "viewer-id");
+  assert.equal(publicWhere.blocks_blocks_blocker_idTousers.none.blocked_id, "viewer-id");
+  assert.equal(publicBusinessWhere().owner.is.status, "ACTIVE");
+});
+
+test("a non-owner cannot publish or delete a business event through the server actions", async () => {
+  const businessId = "a1821ea2-af29-4608-89ed-ba70b928cd87";
+  const eventId = "91038a7c-4cd1-489d-b15a-7aec4074c37a";
+  let deletes = 0;
+  const { saveBusinessEventAction, deleteBusinessEventAction } = load("actions/business.ts", {
+    "node:crypto": require("node:crypto"), "next/cache": {}, "next/navigation": {},
+    "@/lib/business": businesses,
+    "@/server/auth": { getCurrentUserOrRedirect: async () => ({ id: "unrelated-viewer" }) },
+    "@/server/discover-map-invalidation": {}, "@/server/business-location": {},
+    "@/server/plan-queries": { activityIdPattern: /^[a-f0-9-]{36}$/ },
+    "@/server/sprint-five": { hasBusinessTables: async () => true },
+    "@/server/business-media": { uploadBusinessPhoto: () => assert.fail("Unauthorized upload") },
+    "@/server/business-access": {
+      managedBusinessWhere: management.managedBusinessWhere, hasBusinessAccessTables: async () => true,
+      withinBusiness: (_id, operation) => operation({ business_events: {
+        deleteMany: async ({ where }) => {
+          assert.equal(where.id, eventId);
+          assert.equal(where.business.is.id, businessId);
+          assert.equal(where.business.is.OR[0].owner_id, "unrelated-viewer");
+          assert.equal(where.business.is.OR[1].access.some.accepted_at.not, null);
+          deletes++;
+          return { count: 0 };
+        },
+      } }),
+    },
+    "@/lib/prisma": { prisma: {
+      business_profiles: { findFirst: async ({ where }) => {
+        assert.equal(where.id, businessId);
+        assert.equal(where.OR[0].owner_id, "unrelated-viewer");
+        return null;
+      } },
+    } },
+  });
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ title: "Photo workshop", description: "", categoryId: eventId,
+    date: "2099-01-20", time: "18:00", timezone: "Europe/Belgrade", price: "", booking: "" })) form.set(key, value);
+  assert.equal((await saveBusinessEventAction(businessId, null, {}, form)).status, "error");
+  form.set("activityId", eventId);
+  form.set("businessId", businessId);
+  assert.equal((await deleteBusinessEventAction({}, form)).status, "error");
+  assert.equal(deletes, 1);
+});
+
+test("personal eligibility rejects invalid dates and verifies the birthday boundary without retaining a date", () => {
+  const now = new Date("2027-03-12T18:00:00Z");
+  assert.equal(onboarding.isEligibleBirthday("2009-03-12", now), true);
+  for (const input of ["2009-03-13", "2000-02-30", "2029-01-01", "0001-01-01", "2027-3-12", ""]) {
+    assert.equal(onboarding.isEligibleBirthday(input, now), false);
+  }
+  const parsed = onboarding.onboardingDraft.parse({ birthday: "2000-01-01", age_confirmed_at: true, city: { city: "Belgrade", country: "Serbia" } });
+  assert.equal("birthday" in parsed, false);
+  assert.equal(parsed.city.city, "Belgrade");
+});
+
+test("business-only accounts remain outside personal discovery even with a historical follow", () => {
+  const business = activeUser({ profiles: null, follows_follows_follower_idTousers: [{ following_id: viewer }] });
+  assert.equal(matchesWhere(business, access.visibleProfileWhere(viewer)), false);
+  assert.equal(matchesWhere(business, access.availableUserWhere(viewer)), true);
+});
+
+test("onboarding destinations keep existing personal users on Home and resume only incomplete paths", async () => {
+  let reads = 0;
+  let state = null;
+  const { signedInDestination } = load("server/onboarding.ts", {
+    "@/lib/onboarding": onboarding,
+    "@/lib/prisma": { prisma: {
+      $queryRaw: async () => [{ ready: true }],
+      onboarding_states: { findUnique: async ({ where, select }) => {
+        reads++;
+        assert.equal(where.user_id, "viewer");
+        assert.equal(select.draft, undefined);
+        return state;
+      } },
+    } },
+  });
+  assert.equal(await signedInDestination("viewer", "Existing Person"), "/home");
+  assert.equal(reads, 0);
+  assert.equal(await signedInDestination("viewer", null), "/onboarding");
+  state = { intent: "BUSINESS", business_completed_at: new Date() };
+  assert.equal(await signedInDestination("viewer", null), "/business/manage");
+  state.intent = "PERSONAL";
+  assert.equal(await signedInDestination("viewer", null), "/onboarding");
+});
+
+test("a pending, blocked or inactive manager cannot make an authorized business write", () => {
+  const member = activeUser();
+  const business = {
+    id: "venue", owner_id: "owner", owner: activeUser(),
+    access: [{ user_id: "manager", role: "MANAGER", accepted_at: null, member }],
+  };
+  const predicate = management.managedBusinessWhere("manager", true, "venue");
+  assert.equal(matchesWhere(business, predicate), false);
+  business.access[0].accepted_at = new Date();
+  assert.equal(matchesWhere(business, predicate), true);
+  member.status = "SUSPENDED";
+  assert.equal(matchesWhere(business, predicate), false);
+  member.status = "ACTIVE";
+  business.owner.blocks_blocks_blocker_idTousers = [{ blocked_id: "manager" }];
+  assert.equal(matchesWhere(business, predicate), false);
+  assert.equal(matchesWhere(business, management.managedBusinessWhere("owner", false, "venue")), true);
+});
+
+test("business invitation acceptance is bound to the authenticated recipient and current owner", async () => {
+  const businessId = "999a79d8-40ad-4952-8d22-a6d8b5608e60";
+  let ownerId = "owner";
+  let invite = { user_id: "recipient", inviter_id: "owner", role: "OWNER", accepted_at: null };
+  let transfers = 0;
+  const tx = {
+    $queryRaw: async () => [{ id: businessId }],
+    business_access: {
+      findFirst: async ({ where }) => where.user_id === invite?.user_id && invite.accepted_at == null ? invite : null,
+      deleteMany: async () => { invite = null; },
+    },
+    business_profiles: {
+      findFirst: async ({ where }) => where.owner_id === ownerId ? { id: businessId } : null,
+      update: async ({ where, data }) => { assert.equal(where.owner_id, ownerId); ownerId = data.owner.connect.id; transfers++; },
+    },
+  };
+  const { respondToBusinessInvite } = load("server/business-access.ts", {
+    "@/lib/prisma": { prisma: { $transaction: (run) => run(tx) } }, "@/server/content-access": access,
+  });
+  assert.equal(await respondToBusinessInvite("bystander", businessId, true), false);
+  ownerId = "subsequent-owner";
+  assert.equal(await respondToBusinessInvite("recipient", businessId, true), false);
+  ownerId = "owner";
+  assert.equal(await respondToBusinessInvite("recipient", businessId, true), true);
+  assert.equal(ownerId, "recipient");
+  assert.equal(await respondToBusinessInvite("recipient", businessId, true), false);
+  assert.equal(transfers, 1);
+});
+
+const signupUser = { id: "provider-user", email: "test@example.invalid", email_confirmed_at: "2026-12-27" };
+const loopbackSignup = { environment: "development", origin: "http://localhost:3000" };
+
+async function signup({ environment, origin, verified = signupUser, decision = "/onboarding", session = true, providerError = null }) {
+  const form = new FormData();
+  form.set("email", signupUser.email);
+  form.set("password", "Synthetic123!");
+  let revoked = 0;
+  let routed = 0;
+  const { signUpAction } = load("actions/supabase-auth.ts", {
+    process: { env: { NODE_ENV: environment } }, zod: require("zod"), "next/navigation": { redirect: mockRedirect },
+    "next/headers": {}, "@/lib/auth/config": { authConfig: () => ({ origin }) },
+    "@/lib/auth/providers": {}, "@/lib/validation": { newPasswordSchema: require("zod").z.string() },
+    "@/lib/auth/identity": { resolveVerifiedIdentity: async () => { routed++; return decision; } },
+    "@/lib/auth/supabase-server": {
+      serverAuthClient: async () => ({ auth: { signUp: async () => ({
+        error: providerError, data: { user: providerError ? null : signupUser, session: session && !providerError ? {} : null },
+      }) } }),
+      verifiedSupabaseUser: async () => verified ? { user: verified } : null,
+      endSupabaseSession: async () => { revoked++; },
+    },
+  });
+  const result = await signUpAction({}, form).catch((error) => error.message);
+  return { result, revoked, routed };
+}
+
+test("only verified loopback development signups can use a provider's immediate session", async () => {
+  const local = loopbackSignup;
+  assert.deepEqual(await signup(local), { result: "redirect:/onboarding", revoked: 0, routed: 1 });
+  assert.equal((await signup({ ...local, session: false })).result, "redirect:/check-email");
+  assert.equal((await signup({ ...local, decision: "/auth/link" })).revoked, 1);
+  assert.equal((await signup({ ...local, verified: { ...signupUser, id: "different" } })).routed, 0);
+  assert.equal((await signup({ ...local, environment: "production" })).revoked, 1);
+  assert.equal((await signup({ ...local, origin: "https://example.invalid" })).routed, 0);
+});
+
+test("signup explains safe provider rejections and conceals submitted data and existing accounts", async () => {
+  const rejected = (code) => signup({ ...loopbackSignup, providerError: { code, message: "internal provider details for test@example.invalid" } });
+  const invalid = await rejected("email_address_invalid");
+  assert.match(invalid.result.errors.email[0], /supported domain/);
+  assert.equal(invalid.routed, 0);
+  assert.match((await rejected("email_address_not_authorized")).result.message, /confirmation/);
+  assert.match((await rejected("signup_disabled")).result.message, /disabled/);
+  assert.match((await rejected("over_email_send_rate_limit")).result.message, /Wait/);
+  assert.equal((await rejected("email_exists")).result, "redirect:/check-email");
+  const unknown = await rejected("unexpected_error");
+  assert.equal(unknown.result.message, "Could not create an account. Try again later.");
+  assert.doesNotMatch(JSON.stringify(unknown), /internal provider details|test@example.invalid/);
 });
 
 const cacheRules = load("lib/discover-map-cache.ts", { "@/lib/discover": discoverRules });

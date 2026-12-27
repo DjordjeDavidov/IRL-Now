@@ -8,9 +8,10 @@ import { getOrCreateDirectConversationAction } from "@/actions/messages";
 type Props = {
   creatorId: string;
   className?: string;
+  label?: string;
 };
 
-export function MessageCreatorButton({ creatorId, className }: Props) {
+export function MessageCreatorButton({ creatorId, className, label = "Message creator" }: Props) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -28,14 +29,14 @@ export function MessageCreatorButton({ creatorId, className }: Props) {
               router.push(`/chats/${result.threadId}`);
               router.refresh();
             } catch {
-              setError("Unable to message this host right now.");
+              setError("Could not open the conversation. Try again.");
             }
           });
         }}
         type="button"
       >
         <MessageCircle className="h-4 w-4" />
-        {isPending ? "Opening chat..." : "Message creator"}
+        {isPending ? "Opening chat..." : label}
       </button>
       {error ? <p className="text-xs text-rose-300">{error}</p> : null}
     </div>

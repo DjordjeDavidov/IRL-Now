@@ -144,6 +144,21 @@ Home inherits the Electric Iris neutral surfaces, Inter, and the existing wordma
 - Authorized content details offer Copy address and appropriate external map and directions links. Public pins supply the destination coordinates. Restricted addresses stay inside the authorized app view unless the viewer copies them.
 - Activity Heat overlays the existing OpenFreeMap basemap and leaves venue markers and clusters interactive. The legend describes relative density of upcoming public plans. Each eligible plan adds one point, including multiple plans at a shared venue. Empty results show an explicit status. Public Moments density remains separate.
 
+## Sprint 5 profiles, connections and business
+
+- Profile pages use the existing application navigation. The compact header combines the avatar, name, username, city, bio and relevant actions. The activity feed and communities sit side by side on larger screens and stack on mobile. Owner-only Edit, Settings, My Plans and Business links stay in the profile. The editor uses labelled fields, searchable checked interests, Save and Cancel, and a discard confirmation. City lookup exposes city and country only.
+- Connections use compact rows with clear Received, Sent and Connected states. Pending and accepted requests use explicit actions. Existing follows remain accessible as their own relationship controls. Safety actions have distinct labels.
+- `components/match-badge.tsx` shares the soft green (85–100%), Electric Iris (70–84%) and neutral (below 70%) tiers on Home, Discover and Profiles. Match Details describes real matching signals and shows only eligible shared items. Its tone is about shared interests and activities.
+- Business Profile and event forms reuse Inter, Electric Iris, responsive panels and the shared address picker. Business Profiles display an Unverified label even when their coordinates are confirmed. Business events use a building icon and Business event label in the list and map preview. Booking opens the business’s external link. User Plans can be created from a business venue or event and retain their own participation. Event listings do not add heat points.
+- Business screens use the established component patterns. The profile editor omits a global search field. The separate Connections search stays in its hub. [Sprint 5 review captures](review/sprint-5-profiles-business/) use synthetic data in the actual application.
+
+## Sprint 5.6 onboarding
+
+- Both paths share a focused Electric Iris shell, Inter, IRL Now wordmark, theme selector, clear Back/Continue controls and step progress. Desktop and tablet use responsive interest cards backed by the real interest catalog. Mobile uses compact selectable rows. Personal details, city and privacy follow the six-screen board, including the completion screen and Home entry.
+- The personal age step checks a valid date and saves an eligibility timestamp. The reviewed code did not contain an age threshold. This implementation uses 18 pending product review. The date is discarded and does not appear in a profile. Private visibility is the initial choice. The city picker stores city and country only. Map sharing remains a separate choice on each public plan.
+- Business onboarding uses business details and images, a confirmed public venue, and a dedicated contact and updates step. The sign-in email stays in account settings. The public contact email uses the existing business contact field, and the update preference is private. The business workspace uses compact branded navigation without requiring a personal profile.
+- Used `IRL Now onboarding flow` and `Responsive interest selection board`. The four other requested boards were unavailable in the local design folder. Business screens reuse the approved application panels and controls.
+
 ## Legacy authenticated implementation
 
 `app/globals.css` currently defines a legacy dark palette: primary `#4f46e5`, accent `#22c55e`, background `#0b1020`, surface `#12182b`, card `#172036`, border `#26314f`, primary text `#f8fafc`, secondary text `#94a3b8`, danger `#ef4444`. It also uses glass panels, glows, gradients and particles that differ from the approved direction.

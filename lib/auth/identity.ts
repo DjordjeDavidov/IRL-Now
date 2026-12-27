@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
 import type { User } from "@supabase/supabase-js";
 import { prisma } from "@/lib/prisma";
+import { signedInDestination } from "@/server/onboarding";
 import { verifiedSupabaseUser } from "./supabase-server";
 
 export const LEGACY_DUMMY_HASH = "$2b$10$xHMK783AQlnwGKjks3JhrObL831sAYEjIY7MMkp8GfZ7LM9F4PjTG";
@@ -11,11 +12,11 @@ const identitySelect = {
   id: true, status: true, auth_tokens_valid_after: true, profiles: { select: { full_name: true } },
 } as const;
 
-export type AuthDestination = "/home" | "/onboarding" | "/auth/link" | "/login?notice=unavailable";
+export type AuthDestination = "/home" | "/onboarding" | "/business/manage" | "/auth/link" | "/login?notice=unavailable";
 
-function destination(account: { status: string; profiles: { full_name: string | null } | null }): AuthDestination {
+async function destination(account: { id: string; status: string; profiles: { full_name: string | null } | null }): Promise<AuthDestination> {
   if (account.status !== "ACTIVE") return "/login?notice=unavailable";
-  return account.profiles?.full_name ? "/home" : "/onboarding";
+  return signedInDestination(account.id, account.profiles?.full_name);
 }
 
 export async function resolveVerifiedIdentity(user: User): Promise<AuthDestination> {

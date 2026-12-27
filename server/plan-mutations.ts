@@ -12,7 +12,7 @@ import type { Coordinates } from "@/lib/discover";
 import type { PublicLocationDetails } from "@/lib/location";
 import { invalidateDiscoverMap } from "@/server/discover-map-invalidation";
 
-type ActivityData = Omit<Prisma.activitiesUncheckedCreateInput, "activity_participants" | "activity_public_locations">;
+type ActivityData = Omit<Prisma.activitiesUncheckedCreateInput, "activity_participants" | "activity_public_locations" | "activity_business_links">;
 
 export function activityWithHost(data: ActivityData) {
   return {
@@ -22,10 +22,12 @@ export function activityWithHost(data: ActivityData) {
   };
 }
 
-export function publishPlan(data: ActivityData, publicPin?: Coordinates | null, details?: PublicLocationDetails) {
+export function publishPlan(data: ActivityData, publicPin?: Coordinates | null, details?: PublicLocationDetails,
+  businessLink?: { business_event_id: string } | { business_id: string }) {
   return prisma.activities.create({
     data: {
       ...activityWithHost(data),
+      ...(businessLink && { activity_business_links: { create: businessLink } }),
       ...(publicPin && { activity_public_locations: { create: { ...publicPin, ...(details && { location_details: details }) } } }),
       posts: {
         create: {

@@ -14,10 +14,13 @@ import { HomePlaceholder } from "@/components/home/home-placeholder";
 import { PostCard } from "@/components/post-card";
 import brand from "@/components/landing/landing.module.css";
 import styles from "@/components/home/home.module.css";
-import { formatHomeActivityTime, homeMatchTone, parseHomeFeedTab, type HomeFeedTab } from "@/lib/home-feed";
+import { MatchBadge } from "@/components/match-badge";
+import { getConnectionStates } from "@/server/connections";
+import { formatHomeActivityTime, parseHomeFeedTab, type HomeFeedTab } from "@/lib/home-feed";
 import { mapPostRecordToPost } from "@/lib/post-mappers";
 import { formatDistanceToNow } from "@/lib/utils";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { signedInDestination } from "@/server/onboarding";
 import {
   getHomeCommunities, getHomeContext, getHomeNearby, getHomePeople, getHomePlans, getHomePosts, type HomeActivity,
 } from "@/server/queries";
@@ -99,6 +102,7 @@ async function Plans({ data, viewerId, now }: { data: Promise<HomeActivity[] | n
 
 async function People({ context, viewerId }: { context: HomeContext; viewerId: string }) {
   const people = await loadSection(async () => getHomePeople(viewerId, await context));
+  const states = people ? await loadSection(() => getConnectionStates(viewerId, people.map(({ id }) => id))) : null;
   return (
     <section className={styles.panel} aria-labelledby="home-people">
       <div className={styles.heading}><h2 id="home-people">People to meet</h2><Link href="/explore?tab=people" aria-label="Discover people" title="Discover people"><ChevronRight aria-hidden="true" /></Link></div>
@@ -113,7 +117,10 @@ async function People({ context, viewerId }: { context: HomeContext; viewerId: s
                   <span className={styles.itemText}>
                     <strong>{name}</strong>
                     <span className={styles.matchLine}>
-                      <span data-tone={homeMatchTone(person.matchScore)}>{person.matchScore}% match</span>
+                      <MatchBadge score={person.matchScore} compact />
+                      {states?.get(person.id) === "connected" && <span> · Connected</span>}
+                      {states?.get(person.id) === "sent" && <span> · Request pending</span>}
+                      {states?.get(person.id) === "received" && <span> · Request received</span>}
                       {person.sharedInterests.length > 0 && <span aria-label="Shared interests"> · {person.sharedInterests.slice(0, 2).join(" · ")}</span>}
                     </span>
                   </span>
@@ -170,7 +177,7 @@ async function Feed({ viewerId, tab }: { viewerId: string; tab: HomeFeedTab }) {
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const [viewer, params] = await Promise.all([getCurrentUserOrRedirect(), searchParams]);
-  if (!viewer.profile?.full_name) redirect("/onboarding");
+  if (!viewer.profile?.full_name) redirect(await signedInDestination(viewer.id, null));
 
   const tab = parseHomeFeedTab(params.tab);
   const now = new Date();

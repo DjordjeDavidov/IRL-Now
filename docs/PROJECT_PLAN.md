@@ -1,6 +1,6 @@
 # IRL Now project plan
 
-Last updated **2026-12-27** for Sprint 3.6, Shared Location Services, Navigation & Activity Heat. Current delivery steering supersedes the affected Revision 7 gates.
+Last updated **2026-12-27** for Sprint 5.6, Personal & Business Onboarding. Current delivery steering supersedes the affected Revision 7 gates.
 
 ## Sources and reconciliation
 
@@ -108,6 +108,20 @@ Both migrations are applied on hosted development, and nine synthetic plans and 
 
 Implemented locally / In review. Discover reuses a complete city response for the same query and filters and requests only missing geographic cells when the existing server cap is reached. MapLibre retains its canvas and application sources during camera movements and data refresh. The authenticated activity endpoint remains uncached by browsers and intermediaries. The tab's bounded cache expires after 45 seconds by default and invalidates on relevant local mutations. The measured browser sequence fell from seven activity requests to one over the same nine gestures. See [Progress](PROGRESS.md) for the validation and rollout limits.
 
+### Sprint 5 — Profiles, Connections & Business Profiles
+
+Iterations 5.1–5.5 are implemented locally and in review. Profile pages use the shared navigation, city-only editor and existing activity and community permissions. Match Details uses the existing compatibility algorithm, visible shared data and the same badges as Home and Discover. Mutual connections use explicit requests and keep the existing directional follows and messaging rules.
+
+The business foundation adds owner-managed public venue profiles and business events. Each business is shown as unverified. Geoapify verifies the selected address and coordinates for publishing. A User Plan can reference a venue or business event while keeping its own organizer, participant records and capacity. Discover includes upcoming business events in keyword results and recommendations. The map applies its existing city, bounds and local-date filters. Activity Heat still counts only eligible upcoming public User Plans.
+
+Migration `20261227000200_add_connections_and_business_events` was validated on loopback and then applied to the authorized hosted development database after a fresh, verified backup. The 75-test suite, typecheck, lint, build, and isolated browser and database validation passed. See [Progress](PROGRESS.md) for test evidence, unavailable references and release gates. Iteration 5.6 below completes the deferred onboarding work. **Sprint 6 — Communication & Notifications** follows Sprint 5 review.
+
+### Iteration 5.6 — Personal & Business Onboarding
+
+Implemented locally and in review. Registration enters a shared onboarding choice. The personal path saves eligibility, identity, interests, optional city and privacy before opening Home. The business path saves a venue and public contact details and opens Business Management without creating a personal profile. The account can add a personal profile later. Completed legacy profiles still land on Home. Authorized managers and ownership transfers use invitations bound to existing account IDs and accepted by their recipients.
+
+The local review used additive migration `20261227000300_add_onboarding_and_business_access` after the Sprint 5 business schema. Both are now applied to the authorized hosted development database. All seven new Prisma models are readable through the application connection. Development confirmation remains on until a project administrator changes it. The live no-confirmation signup check and re-enabling confirmation before public release remain gates. See [Progress](PROGRESS.md) and [Auth setup](AUTH_SETUP.md).
+
 ## Revision 7 delivery sequence
 
 | Sprint | Goal and gate |
@@ -118,7 +132,7 @@ Implemented locally / In review. Discover reuses a complete city response for th
 | 2 | Home Feed V2, activity lifecycle and Unified Create. Iterations 2.1–2.5 are implemented locally. Review the browser evidence for plan participation, protected photos, the four content types and navigation. |
 | 3 | Discover and map, implemented locally / In review. Hosted development migration and map fixture verification passed. Review the browser evidence before acceptance. |
 | 4 | Communities 2.0. My Communities, Upcoming, recommendations, membership and visibility. |
-| 5 | Profiles, connections and business foundation. Verify existing follow semantics and establish business ownership and official events. |
+| 5 | Profiles, mutual connections, Match Details, business venues and events. Iterations 5.1–5.6 are implemented locally and in review. Hosted development migrations passed. Hosted signup acceptance is open. |
 | 6 | Communication and notifications. Inbox, chat authorization, unread states and recoverable sending. |
 | 7 | IRL Now Mode. Recover and approve the precise product rules before a scoped implementation. |
 | 8 | Moments and social feed. Audience, media, moderation and eligible opt-in venue sharing. |

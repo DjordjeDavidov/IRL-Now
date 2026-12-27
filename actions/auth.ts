@@ -6,6 +6,7 @@ import { isSupabaseAuthEnabled } from "@/lib/auth/config";
 import { prisma } from "@/lib/prisma";
 import { createSession, requireSessionConfiguration } from "@/lib/session";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { signedInDestination } from "@/server/onboarding";
 import { FormState, fromZodError, loginSchema, passwordChangeSchema, registerSchema } from "@/lib/validation";
 
 // A synthetic bcrypt hash keeps the missing-account path on the same work factor.
@@ -78,7 +79,7 @@ export async function loginAction(_: FormState, formData: FormData): Promise<For
     if (!user || !valid) return { message: INVALID_CREDENTIALS };
 
     await createSession(user.id, user.password_hash);
-    destination = user.profiles?.full_name ? "/home" : "/onboarding";
+    destination = await signedInDestination(user.id, user.profiles?.full_name);
   } catch {
     return { message: "Sign-in is temporarily unavailable." };
   }

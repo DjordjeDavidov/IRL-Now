@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { planCoverError, validatePlanForm, type PlanFormState, type PlanFormValues } from "@/lib/plans";
 import type { InteractionState } from "@/lib/interaction-state";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { findPublicBusinessEvent, findPublicBusinessVenue } from "@/server/business";
 import { findCreateCommunity } from "@/server/create-queries";
 import { managePlan, publishPlan, revalidatePlanSurfaces } from "@/server/plan-mutations";
 import { activityIdPattern, hostPlanWhere } from "@/server/plan-queries";
@@ -39,7 +40,25 @@ export async function publishPlanAction(_: PlanFormState, form: FormData): Promi
   if (!viewer.profile?.full_name) redirect("/onboarding");
   const { values, errors, startsAt } = validatePlanForm(readPlanFields(form), new Date());
   if (!values || Object.keys(errors).length || !startsAt) return { errors, message: "Check the highlighted fields." };
-  if (!checkCityInput(viewer.id, values.city, values.country, values.cityReceipt || values.venueReceipt, viewer.profile)) {
+  const eventId = String(form.get("businessEventId") ?? "");
+  const venueId = String(form.get("businessVenueId") ?? "");
+  let event: Awaited<ReturnType<typeof findPublicBusinessEvent>> = null;
+  let businessVenue: Awaited<ReturnType<typeof findPublicBusinessVenue>> = null;
+  if (eventId && venueId) return { message: "Link one business venue or event." };
+  if (eventId || venueId) {
+    try {
+      if (activityIdPattern.test(eventId)) event = await findPublicBusinessEvent(eventId, viewer.id);
+      if (activityIdPattern.test(venueId)) businessVenue = await findPublicBusinessVenue(venueId, viewer.id);
+    } catch {
+      return { message: "Could not check the linked business event. Try again." };
+    }
+    if ((eventId && (!event || event.start_time <= new Date())) || (venueId && !businessVenue)) {
+      return { message: "The linked business venue or event is unavailable." };
+    }
+  }
+  const venue = event?.business ?? businessVenue;
+  const sameVenueCity = venue?.city === values.city && venue.country === values.country;
+  if (!sameVenueCity && !checkCityInput(viewer.id, values.city, values.country, values.cityReceipt || values.venueReceipt, viewer.profile)) {
     return { errors: { city: "Choose a city from the suggestions." }, message: "Check the city." };
   }
 
@@ -82,7 +101,7 @@ export async function publishPlanAction(_: PlanFormState, form: FormData): Promi
       image_url: cover?.url,
       image_path: cover?.path,
     }, pin.point, pin.details ?? (pin.point && await hasPublicLocationDetails()
-      ? { source: "manual", verification: "host-confirmed" } : undefined));
+      ? { source: "manual", verification: "host-confirmed" } : undefined), event ? { business_event_id: event.id } : businessVenue ? { business_id: businessVenue.id } : undefined);
     id = plan.id;
   } catch {
     return { message: "Could not publish the plan. Check the connection or try again." };

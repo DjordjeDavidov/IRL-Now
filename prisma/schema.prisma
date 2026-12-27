@@ -35,6 +35,7 @@ model activities {
   posts                 posts[]
   reports               reports[]
   activity_public_locations activity_public_locations?
+  activity_business_links activity_business_links?
 
   @@index([category_id], map: "idx_activities_category_id")
   @@index([city], map: "idx_activities_city")
@@ -62,6 +63,7 @@ model activity_categories {
   created_at                DateTime                    @default(now()) @db.Timestamptz(6)
   activities                activities[]
   user_activity_preferences user_activity_preferences[]
+  business_events business_events[]
 }
 
 model activity_participants {
@@ -472,6 +474,14 @@ model user_vibe_tags {
 }
 
 model users {
+  onboarding_states onboarding_states?
+  business_access business_access[] @relation("business_access_member")
+  business_invites business_access[] @relation("business_access_inviter")
+  business_notification_preferences business_notification_preferences[]
+  connection_low connections[] @relation("connection_low")
+  connection_high connections[] @relation("connection_high")
+  connection_requests connections[] @relation("connection_requester")
+  business_profiles business_profiles[]
   supabase_auth_id                                               String?                              @unique @db.Uuid
   auth_tokens_valid_after                                        DateTime?                            @db.Timestamptz(6)
   id                                                             String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -624,4 +634,115 @@ enum verification_status {
   UNVERIFIED
   PENDING
   VERIFIED
+}
+
+model connections {
+  user_low_id String @db.Uuid
+  user_high_id String @db.Uuid
+  requester_id String @db.Uuid
+  requested_at DateTime @default(now()) @db.Timestamptz(6)
+  accepted_at DateTime? @db.Timestamptz(6)
+  low users @relation("connection_low", fields: [user_low_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  high users @relation("connection_high", fields: [user_high_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  requester users @relation("connection_requester", fields: [requester_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_low_id, user_high_id])
+  @@index([user_high_id])
+  @@index([requester_id])
+}
+
+model business_profiles {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  owner_id String @db.Uuid
+  name String @db.VarChar(100)
+  category String @db.VarChar(40)
+  description String
+  logo_url String?
+  cover_url String?
+  address String @db.VarChar(255)
+  city String @db.VarChar(100)
+  country String @db.VarChar(100)
+  latitude Float
+  longitude Float
+  website_url String?
+  public_contact String? @db.VarChar(120)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  owner users @relation(fields: [owner_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  events business_events[]
+  access business_access[]
+  notification_preferences business_notification_preferences[]
+  plan_links activity_business_links[]
+
+  @@index([owner_id])
+}
+
+model business_events {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  business_id String @db.Uuid
+  category_id String @db.Uuid
+  title String @db.VarChar(140)
+  description String
+  image_url String?
+  start_time DateTime @db.Timestamptz(6)
+  timezone String @db.VarChar(80)
+  price String? @db.VarChar(100)
+  booking_url String?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  business business_profiles @relation(fields: [business_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  category activity_categories @relation(fields: [category_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  plan_links activity_business_links[]
+
+  @@index([business_id, start_time])
+  @@index([category_id])
+  @@index([start_time])
+}
+
+model onboarding_states {
+  user_id String @id @db.Uuid
+  intent String @db.VarChar(8)
+  step Int @default(1)
+  version Int @default(0)
+  draft Json @default("{}")
+  age_confirmed_at DateTime? @db.Timestamptz(6)
+  business_completed_at DateTime? @db.Timestamptz(6)
+  user users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model business_access {
+  business_id String @db.Uuid
+  user_id String @db.Uuid
+  inviter_id String @db.Uuid
+  role String @db.VarChar(12)
+  issued_at DateTime @default(now()) @db.Timestamptz(6)
+  accepted_at DateTime? @db.Timestamptz(6)
+  business business_profiles @relation(fields: [business_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  member users @relation("business_access_member", fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  inviter users @relation("business_access_inviter", fields: [inviter_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([business_id, user_id])
+  @@index([user_id])
+  @@index([inviter_id])
+}
+
+model business_notification_preferences {
+  business_id String @db.Uuid
+  user_id String @db.Uuid
+  email_updates Boolean @default(false)
+  business business_profiles @relation(fields: [business_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([business_id, user_id])
+  @@index([user_id])
+}
+
+model activity_business_links {
+  activity_id String @id @db.Uuid
+  business_event_id String? @db.Uuid
+  business_id String? @db.Uuid
+  activity activities @relation(fields: [activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  event business_events? @relation(fields: [business_event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  business business_profiles? @relation(fields: [business_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([business_event_id])
+  @@index([business_id])
 }

@@ -3,16 +3,19 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import {
   cityById, discoverDayWindow, discoverCities, groupMapVenues, readCityFilter,
-  type DiscoverFilters, type DiscoverPerson, type DiscoverPlan, type DiscoverCommunity, type Viewport,
+  type DiscoverFilters, type DiscoverPerson, type DiscoverPlan, type DiscoverBusinessEvent, type DiscoverCommunity, type Viewport,
 } from "@/lib/discover";
 import { getCommunityCategoryLabel } from "@/lib/community-categories";
 import { planState } from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
 import { calculateUserMatchScore } from "@/lib/user-match";
-import { availableUserWhere, publicCommunityWhere, upcomingActivityWhere } from "@/server/content-access";
+import { availableUserWhere, publicCommunityWhere, upcomingActivityWhere, visibleCommunityWhere } from "@/server/content-access";
 import { toMatchableUser } from "@/server/queries";
+import { publicBusinessWhere } from "@/server/business";
+import { getConnectionStates } from "@/server/connections";
+import { hasBusinessTables } from "@/server/sprint-five";
 
-const matchSelect = {
+function matchSelect(viewerId: string) { return {
   id: true,
   username: true,
   profiles: { select: { full_name: true, bio: true, avatar_url: true, city: true, country: true, social_mode: true } },
@@ -21,9 +24,10 @@ const matchSelect = {
   user_activity_preferences: { select: { category_id: true } },
   user_languages: { select: { language_id: true } },
   community_members: {
+    where: { communities: { is: visibleCommunityWhere(viewerId) } },
     select: { community_id: true, communities: { select: { category: true, custom_category: true } } },
   },
-} satisfies Prisma.usersSelect;
+} satisfies Prisma.usersSelect; }
 
 function cityCondition(value: string) {
   const city = readCityFilter(value);
@@ -84,14 +88,56 @@ function planCard(row: Prisma.activitiesGetPayload<{ select: ReturnType<typeof p
   };
 }
 
+const discoverBusinessSelect = {
+  id: true, title: true, image_url: true, start_time: true, timezone: true, price: true, category_id: true,
+  category: { select: { slug: true, name: true } },
+  business: { select: { id: true, name: true, city: true, country: true, latitude: true, longitude: true, cover_url: true } },
+} satisfies Prisma.business_eventsSelect;
+
+async function discoverBusinessEvents(viewerId: string, filters: DiscoverFilters, now: Date, take: number, bounds?: Viewport) {
+  if (!await hasBusinessTables()) return [];
+  const city = cityById(filters.city) ?? (bounds ? discoverCities[0] : undefined);
+  const time = filters.time || (bounds ? "two" : "");
+  const window = time ? discoverDayWindow(now, city?.zone ?? discoverCities[0].zone, time) : null;
+  const search = contains(filters.q);
+  return prisma.business_events.findMany({
+    where: {
+      start_time: { gt: now, ...(window && { gte: window.start, lt: window.end }) },
+      business: { is: {
+        ...publicBusinessWhere(viewerId),
+        ...cityCondition(bounds ? city?.id ?? "" : filters.city),
+        ...(bounds && { latitude: { gte: bounds.south, lte: bounds.north }, longitude: { gte: bounds.west, lte: bounds.east } }),
+      } },
+      ...(filters.category && { category: { slug: filters.category } }),
+      ...(filters.q && { OR: [
+        { title: search }, { description: search }, { business: { is: { OR: [{ name: search }, { address: search }, { city: search }] } } },
+        { category: { name: search } },
+      ] }),
+    },
+    select: discoverBusinessSelect,
+    orderBy: [{ start_time: "asc" }, { id: "asc" }], take,
+  });
+}
+
+function businessEventCard(row: Prisma.business_eventsGetPayload<{ select: typeof discoverBusinessSelect }>): DiscoverBusinessEvent {
+  return {
+    type: "business-event", id: row.id, title: row.title, image: row.image_url ?? row.business.cover_url,
+    category: row.category.name, categorySlug: row.category.slug, startsAt: row.start_time.toISOString(),
+    businessId: row.business.id, venue: row.business.name, city: row.business.city, timezone: row.timezone, price: row.price,
+  };
+}
+
 export async function getDiscoverList(viewerId: string, filters: DiscoverFilters) {
   const { tab, page, q } = filters;
   const now = new Date();
   const limit = tab === "all" ? 4 : page * 12;
   const search = contains(q);
 
-  const [viewer, people, plans, communities] = await Promise.all([
-    prisma.users.findUnique({ where: { id: viewerId }, select: matchSelect }),
+  const [viewer, people, plans, communities, events] = await Promise.all([
+    prisma.users.findUnique({ where: { id: viewerId }, select: { ...matchSelect(viewerId),
+      follows_follows_follower_idTousers: { select: { following_id: true } },
+      follows_follows_following_idTousers: { select: { follower_id: true } },
+    } }),
     tab === "all" || tab === "people" ? prisma.users.findMany({
       where: {
         ...availableUserWhere(viewerId),
@@ -102,7 +148,7 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
           { user_interests: { some: { interests: { is: { name: search } } } } },
         ] }),
       },
-      select: matchSelect, take: 96, orderBy: [{ created_at: "desc" }, { id: "asc" }],
+      select: matchSelect(viewerId), take: 96, orderBy: [{ created_at: "desc" }, { id: "asc" }],
     }) : [],
     tab === "all" || tab === "events" ? prisma.activities.findMany({
       where: discoverPlanWhere(viewerId, filters, now),
@@ -123,6 +169,7 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
       },
       orderBy: [{ created_at: "desc" }, { id: "asc" }], take: 96,
     }) : [],
+    tab === "all" || tab === "events" ? discoverBusinessEvents(viewerId, filters, now, 96) : [],
   ]);
 
   const interests = new Set(viewer?.user_interests.map(({ interest_id }) => interest_id));
@@ -134,10 +181,12 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
       : row.country && row.country === viewer?.profiles?.country ? countryWeight : 0;
   }
 
+  const states = await getConnectionStates(viewerId, people.map(({ id }) => id));
   const personCards: DiscoverPerson[] = (matchViewer ? people.map((person) => ({
     type: "person" as const, id: person.id, username: person.username, name: person.profiles?.full_name ?? person.username,
     image: person.profiles?.avatar_url ?? null, city: person.profiles?.city ?? null,
     match: calculateUserMatchScore(matchViewer, toMatchableUser(person)).percentage,
+    connection: states.get(person.id),
     interests: person.user_interests.filter(({ interest_id }) => interests.has(interest_id)).map(({ interests }) => interests.name).slice(0, 4),
   })) : []).sort((a, b) => b.match - a.match);
 
@@ -145,7 +194,15 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
   const planScore = (plan: (typeof plans)[number]) => plan._count.activity_participants * 3
     + Math.max(0, 20 - Math.floor((plan.start_time.getTime() - now.getTime()) / dayMs))
     + (plan.category_id && categories.has(plan.category_id) ? 8 : 0) + locality(plan, 10, 2);
-  const planCards = plans.sort((a, b) => planScore(b) - planScore(a)).map((row) => planCard(row, viewerId, now));
+  const titleScore = (title: string) => q && title.toLowerCase().includes(q.toLowerCase()) ? 40 : 0;
+  const planCards = [
+    ...plans.map((row) => ({ card: planCard(row, viewerId, now), score: planScore(row) + titleScore(row.title) })),
+    ...events.map((row) => ({
+      card: businessEventCard(row),
+      score: titleScore(row.title) + Math.max(0, 20 - Math.floor((row.start_time.getTime() - now.getTime()) / dayMs))
+        + (categories.has(row.category_id) ? 8 : 0) + locality(row.business, 10, 2),
+    })),
+  ].sort((a, b) => b.score - a.score).map(({ card }) => card);
 
   const communityScore = (row: (typeof communities)[number]) => row._count.community_members + row._count.posts * 1.5
     + row.community_interests.filter(({ interest_id }) => interests.has(interest_id)).length * 8
@@ -169,7 +226,7 @@ export const mapPlanLimit = 200;
 export async function getDiscoverMap(
   viewerId: string, filters: DiscoverFilters, bounds: Viewport, ids: string[] | undefined, now = new Date(),
 ) {
-  const rows = await prisma.activities.findMany({
+  const [rows, events] = await Promise.all([prisma.activities.findMany({
     where: {
       ...discoverPlanWhere(viewerId, { ...filters, q: ids ? "" : filters.q }, now, true),
       ...(ids && { id: { in: ids } }),
@@ -181,8 +238,13 @@ export async function getDiscoverMap(
     select: { ...planSelect(viewerId), activity_public_locations: { select: { latitude: true, longitude: true } } },
     orderBy: [{ start_time: "asc" }, { id: "asc" }],
     take: mapPlanLimit + 1,
-  });
-  const plans = rows.slice(0, mapPlanLimit).flatMap((row) => row.activity_public_locations
-    ? [{ ...planCard(row, viewerId, now), point: row.activity_public_locations }] : []);
-  return { venues: groupMapVenues(plans), limited: rows.length > mapPlanLimit };
+  }), ids ? [] : discoverBusinessEvents(viewerId, filters, now, mapPlanLimit + 1, bounds)]);
+  const candidates = [
+    ...rows.flatMap((row) => row.activity_public_locations
+      ? [{ ...planCard(row, viewerId, now), point: row.activity_public_locations }] : []),
+    ...events.map((row) => ({
+      ...businessEventCard(row), point: { latitude: row.business.latitude, longitude: row.business.longitude },
+    })),
+  ].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
+  return { venues: groupMapVenues(candidates.slice(0, mapPlanLimit)), limited: candidates.length > mapPlanLimit };
 }

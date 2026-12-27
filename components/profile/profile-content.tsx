@@ -392,7 +392,7 @@ export function ProfileContent({
   return (
     <div className="space-y-6">
       <div className="overflow-x-auto">
-        <div className="inline-flex min-w-full gap-2 rounded-3xl border border-white/10 bg-slate-950/70 p-2 shadow-[0_10px_40px_rgba(0,0,0,0.15)]">
+        <div className="inline-flex min-w-full gap-2 rounded-xl border border-[var(--irl-border)] bg-[var(--irl-surface)] p-1">
           {TAB_CONFIG.map((tab) => {
             if (tab.key === "saved" && !isOwner) {
               return null;
@@ -405,10 +405,11 @@ export function ProfileContent({
               <button
                 className={`inline-flex min-w-fit items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold transition-all duration-200 ${
                   isActive
-                    ? "bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-white shadow-[0_14px_24px_rgba(99,102,241,0.18)]"
-                    : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                    ? "bg-[var(--irl-subtle)] text-[var(--irl-primary)]"
+                    : "text-[var(--irl-muted)] hover:bg-[var(--irl-subtle)] hover:text-[var(--irl-ink)]"
                 }`}
                 key={tab.key}
+                aria-pressed={isActive}
                 onClick={() => startTransition(() => setActiveTab(tab.key))}
                 type="button"
               >
@@ -485,7 +486,7 @@ export function ProfileContent({
               <img alt="Expanded media" className="max-h-[78vh] w-full object-contain" src={selectedMedia.src} />
             </div>
             <div className="border-t border-white/8 px-5 py-4">
-              <p className="text-sm leading-6 text-muted-foreground">{selectedMedia.caption || "Shared on SyncUp"}</p>
+              <p className="text-sm leading-6 text-muted-foreground">{selectedMedia.caption || "Shared on IRL Now"}</p>
             </div>
           </div>
         </div>

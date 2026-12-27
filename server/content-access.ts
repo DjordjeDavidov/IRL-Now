@@ -12,6 +12,7 @@ export function availableUserWhere(viewerId: string): Prisma.usersWhereInput {
 export function visibleProfileWhere(viewerId: string): Prisma.usersWhereInput {
   return {
     ...availableUserWhere(viewerId),
+    profiles: { isNot: null },
     OR: [
       { id: viewerId },
       { profiles: { is: { profile_visibility: "PUBLIC" } } },

@@ -7,12 +7,13 @@ import { AuthShell, authMetadata } from "@/components/auth/auth-shell";
 import { EntryNotice, SocialActions } from "@/components/auth/auth-entry";
 import styles from "@/components/auth/auth.module.css";
 import { getCurrentUser } from "@/server/auth";
+import { signedInDestination } from "@/server/onboarding";
 
 export const metadata = authMetadata("Log in");
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
   const user = await getCurrentUser();
-  if (user) redirect(user.profiles?.full_name ? "/home" : "/onboarding");
+  if (user) redirect(await signedInDestination(user.id, user.profiles?.full_name));
   const { notice } = await searchParams;
   return (
     <AuthShell title="Welcome back." subtitle="Ready to make more plans?">

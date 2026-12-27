@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, CalendarDays, Crosshair, MapPin, Users, X } from "lucide-react";
+import { ArrowRight, Building2, CalendarDays, Crosshair, MapPin, Users, X } from "lucide-react";
 import { Marker, type CircleLayerSpecification, type GeoJSONSource, type Map as LibreMap } from "maplibre-gl";
 import { mapLayerIds, restoredMapCamera, type MapCamera } from "@/lib/basemap";
 import { discoverHref, formatDiscoverDate, parseViewport, pointInBounds, type DiscoverCity, type DiscoverFilters, type MapVenue, type Viewport } from "@/lib/discover";
 import { categoryPhoto, PlanCover } from "@/components/plans/plan-media";
-import { DiscoverPlanCard } from "./discover-cards";
+import { DiscoverPlanCard, planDiscoverLink } from "./discover-cards";
 import { GeoMap } from "./geo-map";
 import { PlanHeat } from "./plan-heat";
 import { useMapPlans } from "./use-map-plans";
@@ -91,7 +91,7 @@ export default function DiscoverMap({ city, filters, aiPlans, back, canPin, view
         }}><Crosshair aria-hidden="true" /></button>
         <div className={styles.mapLegend}>
           <label><input type="checkbox" checked={heat} onChange={(event) => setHeat(event.target.checked)} /> Activity heat</label>
-          {heat && (nearby.length
+          {heat && (nearby.some((plan) => plan.type === "plan")
             ? <span className={styles.heatScale}>Fewer plans <i aria-hidden="true" /> More plans</span>
             : <span role="status">{canPin && !data.ready && !data.denied ? "Finding public plans…" : "No public plans to show"}</span>)}
         </div>
@@ -106,18 +106,18 @@ export default function DiscoverMap({ city, filters, aiPlans, back, canPin, view
               <h2>{selected.name}</h2>
               <button type="button" className={styles.icon} aria-label="Close venue details" onClick={() => setSelectedId(null)}><X aria-hidden="true" /></button>
             </div>
-            <p className={styles.muted}>{selected.plans.length} {selected.plans.length === 1 ? "plan" : "plans"} at this venue</p>
+            <p className={styles.muted}>Upcoming at this venue</p>
             {selected.plans.map((plan) => <div key={plan.id} className={styles.preview}>
               <PlanCover url={plan.image} category={plan.categorySlug} className={styles.previewImage} />
               <div>
                 <p className={styles.context}>{plan.category}</p>
                 <h3>{plan.title}</h3>
-                <p><CalendarDays aria-hidden="true" />{formatDiscoverDate(plan.startsAt, city.zone)}</p>
-                <p><Users aria-hidden="true" />{plan.count}{plan.capacity === null ? " going" : `/${plan.capacity} going`}
+                <p><CalendarDays aria-hidden="true" />{formatDiscoverDate(plan.startsAt, plan.type === "business-event" ? plan.timezone : city.zone)}</p>
+                {plan.type === "business-event" ? <p><Building2 aria-hidden="true" />Business event{plan.price && ` · ${plan.price}`}</p> : <p><Users aria-hidden="true" />{plan.count}{plan.capacity === null ? " going" : `/${plan.capacity} going`}
                   {plan.full ? " · Full" : plan.capacity !== null ? ` · ${Math.max(0, plan.capacity - plan.count)} spots left` : ""}
-                </p>
-                {plan.participation && <span className={styles.badge}>{plan.participation}</span>}
-                <Link className={styles.primary} href={`/activity/${plan.id}?discover=${encodeURIComponent(back)}`} prefetch={false}>View plan <ArrowRight aria-hidden="true" /></Link>
+                </p>}
+                {plan.type === "plan" && plan.participation && <span className={styles.badge}>{plan.participation}</span>}
+                <Link className={styles.primary} href={planDiscoverLink(plan, back)} prefetch={false}>{plan.type === "business-event" ? "View event" : "View plan"} <ArrowRight aria-hidden="true" /></Link>
               </div>
             </div>)}
           </>
@@ -127,8 +127,8 @@ export default function DiscoverMap({ city, filters, aiPlans, back, canPin, view
             <h2>Plans around {city.name}</h2>
             <p className={styles.muted} role="status">{data.denied ? "Sign in again to see map plans."
               : !canPin || data.unavailable ? "Public venue pins aren’t configured in this environment."
-              : data.error ?? (nearby.length ? "Select a venue to see its upcoming plans."
-                : data.ready ? "No mapped plans match this area and its filters." : "Finding upcoming plans…")}</p>
+              : data.error ?? (nearby.length ? "Select a venue to see its upcoming plans and events."
+                : data.ready ? "No plans or events match this area and its filters." : "Finding upcoming plans…")}</p>
             {data.error && <button type="button" className={styles.chip} onClick={() => setRetry((value) => value + 1)}>Retry plans</button>}
             <Link className={styles.textLink} href={list} scroll={false}>Open list <ArrowRight aria-hidden="true" /></Link>
           </>
@@ -139,7 +139,7 @@ export default function DiscoverMap({ city, filters, aiPlans, back, canPin, view
     {heat && <p className={styles.muted}>Heat shows upcoming public plans.</p>}
     {venues.length > 0 && <LocationAttribution />}
     {nearby.length > 0 && <details className={styles.mapResults}>
-      <summary>Plans in this map area</summary>
+      <summary>Plans and events in this area</summary>
       <div className={styles.planGrid}>
         {nearby.map((plan) => <DiscoverPlanCard key={plan.id} plan={plan} zone={city.zone} back={back} />)}
       </div>

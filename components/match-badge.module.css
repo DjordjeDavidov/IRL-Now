@@ -1,0 +1,16 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  flex-shrink: 0;
+  padding: .27rem .62rem;
+  border-radius: 999px;
+  background: var(--irl-subtle, light-dark(#ededf1, #2a2a32));
+  color: var(--irl-ink, light-dark(#32323a, #e0e0e8));
+  font-size: .8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.badge[data-tone="high"] { background: light-dark(#def4e3, #233e31); color: light-dark(#174e2c, #a2e9bc); }
+.badge[data-tone="medium"] { background: light-dark(#eee7ff, #342750); color: light-dark(#4928a3, #d9c7ff); }
+.compact { padding: .2rem .45rem; font-size: .72rem; }

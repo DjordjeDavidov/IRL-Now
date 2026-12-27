@@ -122,14 +122,22 @@ export function discoverHref(filters: DiscoverFilters) {
   return params.size ? `/explore?${params}` : "/explore";
 }
 
-export type DiscoverPlan = {
-  type: "plan"; id: string; title: string; image: string | null; category: string; categorySlug: string | null;
-  startsAt: string; venue: string | null; city: string | null; count: number; capacity: number | null; full: boolean;
-  participation?: "Hosting" | "Going";
+type DiscoverActivity = {
+  id: string; title: string; image: string | null; category: string; categorySlug: string | null;
+  startsAt: string; venue: string | null; city: string | null;
 };
+
+export type DiscoverBusinessEvent = DiscoverActivity & {
+  type: "business-event"; businessId: string; timezone: string; price: string | null;
+};
+
+export type DiscoverPlan = DiscoverBusinessEvent | (DiscoverActivity & {
+  type: "plan"; count: number; capacity: number | null; full: boolean;
+  participation?: "Hosting" | "Going";
+});
 export type DiscoverPerson = {
   type: "person"; id: string; username: string; name: string; image: string | null; city: string | null;
-  match: number; interests: string[];
+  match: number; interests: string[]; connection?: import("@/lib/connections").ConnectionState;
 };
 export type DiscoverCommunity = {
   type: "community"; id: string; slug: string; name: string; image: string | null; city: string | null;
@@ -141,7 +149,7 @@ export type MapVenue = { id: string; name: string; point: Coordinates; plans: Ma
 export function publicPlanHeatFeatures(venues: MapVenue[]) {
   return {
     type: "FeatureCollection" as const,
-    features: venues.flatMap(({ plans }) => plans.map(({ point }) => ({
+    features: venues.flatMap(({ plans }) => plans.filter(({ type }) => type === "plan").map(({ point }) => ({
       type: "Feature" as const,
       geometry: { type: "Point" as const, coordinates: [point.longitude, point.latitude] },
       properties: {},

@@ -1,25 +1,28 @@
 import Link from "next/link";
-import { ArrowRight, CalendarDays, MapPin, Users } from "lucide-react";
+import { ArrowRight, Building2, CalendarDays, MapPin, Users } from "lucide-react";
+import { businessEventHref } from "@/lib/business";
+import { MatchBadge } from "@/components/match-badge";
 import { PlanCover } from "@/components/plans/plan-media";
 import { formatDiscoverDate, type DiscoverCommunity, type DiscoverPerson, type DiscoverPlan } from "@/lib/discover";
 import styles from "./discover.module.css";
 
-export function planDiscoverLink(id: string, back: string) {
-  return `/activity/${id}?discover=${encodeURIComponent(back)}`;
+export function planDiscoverLink(plan: DiscoverPlan, back: string) {
+  return plan.type === "business-event" ? businessEventHref(plan.businessId, plan.id)
+    : `/activity/${plan.id}?discover=${encodeURIComponent(back)}`;
 }
 
 export function DiscoverPlanCard({ plan, zone, back }: { plan: DiscoverPlan; zone: string; back: string }) {
-  return <Link href={planDiscoverLink(plan.id, back)} className={styles.card} prefetch={false}>
+  return <Link href={planDiscoverLink(plan, back)} className={styles.card} prefetch={false}>
     <PlanCover category={plan.categorySlug} url={plan.image} className={styles.cardCover} />
     <div className={styles.cardText}>
       <p className={styles.context}>{plan.category}</p>
       <h3>{plan.title}</h3>
-      <p><CalendarDays aria-hidden="true" />{formatDiscoverDate(plan.startsAt, zone)}</p>
+      <p><CalendarDays aria-hidden="true" />{formatDiscoverDate(plan.startsAt, plan.type === "business-event" ? plan.timezone : zone)}</p>
       {(plan.venue || plan.city) && <p><MapPin aria-hidden="true" />{[plan.venue, plan.city].filter(Boolean).join(", ")}</p>}
-      <p><Users aria-hidden="true" />{plan.count}{plan.capacity === null ? " going" : `/${plan.capacity} going`}
+      {plan.type === "business-event" ? <p><Building2 aria-hidden="true" />Business event{plan.price && ` · ${plan.price}`}</p> : <p><Users aria-hidden="true" />{plan.count}{plan.capacity === null ? " going" : `/${plan.capacity} going`}
         {plan.full && <span className={styles.badge}>Full</span>}
         {plan.participation && <span className={styles.badge}>{plan.participation}</span>}
-      </p>
+      </p>}
     </div>
     <span className={styles.cardArrow}><ArrowRight aria-hidden="true" /></span>
   </Link>;
@@ -35,12 +38,12 @@ export function DiscoverPersonCard({ person }: { person: DiscoverPerson }) {
     </span>
     <div className={styles.cardText}>
       <h3>{person.name}</h3>
-      <p>{person.city ?? `@${person.username}`}</p>
+      <p>{person.city ?? `@${person.username}`}{person.connection === "connected" ? " · Connected" : person.connection === "sent" ? " · Request pending" : person.connection === "received" ? " · Request received" : ""}</p>
       {person.interests.length > 0 && <ul aria-label="Shared interests" className={styles.interests}>
         {person.interests.map((name) => <li key={name}>{name}</li>)}
       </ul>}
     </div>
-    <span className={styles.match} data-tier={person.match >= 85 ? "high" : person.match >= 70 ? "medium" : "low"}>{person.match}% match</span>
+    <MatchBadge score={person.match} compact />
     <span className={styles.cardArrow}><ArrowRight aria-hidden="true" /></span>
   </Link>;
 }

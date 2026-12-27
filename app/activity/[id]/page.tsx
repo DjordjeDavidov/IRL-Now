@@ -10,6 +10,8 @@ import { PlanHeading, PlanShell } from "@/components/plans/plan-shell";
 import styles from "@/components/plans/plans.module.css";
 import { planCapacityLabel, planSpotsLeft, planState, planVisibilityLabel } from "@/lib/plans";
 import { getCurrentUserOrRedirect } from "@/server/auth";
+import { businessEventHref } from "@/lib/business";
+import { findPlanBusinessLink } from "@/server/business";
 import { getPlan } from "@/server/plan-queries";
 import { getPublicPlanLocation } from "@/server/public-location-query";
 import { LocationActions } from "@/components/location/location-actions";
@@ -25,7 +27,10 @@ export default async function ActivityDetailPage({ params, searchParams }: {
   const activity = await getPlan(viewer.id, id);
   if (!activity) notFound();
   const publicVenue = activity.invite_visibility === "PUBLIC" && activity.communities?.visibility !== "PRIVATE";
-  const location = publicVenue && activity.location_text ? await getPublicPlanLocation(viewer.id, activity.id) : null;
+  const [location, businessLink] = await Promise.all([
+    publicVenue && activity.location_text ? getPublicPlanLocation(viewer.id, activity.id) : null,
+    findPlanBusinessLink(activity.id, viewer.id),
+  ]);
 
   const host = activity.creator_id === viewer.id;
   const joined = activity.activity_participants.length > 0;
@@ -56,6 +61,8 @@ export default async function ActivityDetailPage({ params, searchParams }: {
           <h2 className={styles.planTitle} id="plan-title">{activity.title}</h2>
           <PlanFacts date={activity.start_time} venue={activity.location_text} city={activity.city} country={activity.country} />
           <PlanHost host={activity.host} />
+          {businessLink?.event && <p className={styles.muted}>Linked business event · <Link className={styles.textButton} href={businessEventHref(businessLink.event.business_id, businessLink.event.id)}>{businessLink.event.title}</Link></p>}
+          {businessLink?.business && <p className={styles.muted}>Linked business venue · <Link className={styles.textButton} href={`/business/${businessLink.business.id}`}>{businessLink.business.name}</Link></p>}
           {activity.description && <p className={styles.description}>{activity.description}</p>}
         </section>
         <aside className={styles.detailActions} aria-label="Plan actions">

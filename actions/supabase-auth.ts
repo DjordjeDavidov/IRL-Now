@@ -6,12 +6,38 @@ import { z } from "zod";
 import { authConfig, providerAllowed, RECOVERY_COOKIE } from "@/lib/auth/config";
 import { socialProviderAvailability } from "@/lib/auth/providers";
 import { endSupabaseSession, recoveryAuthClient, serverAuthClient, verifiedSupabaseUser } from "@/lib/auth/supabase-server";
-import { linkLegacyAccount, rejectOldAppTokens, type AuthDestination } from "@/lib/auth/identity";
+import { linkLegacyAccount, rejectOldAppTokens, resolveVerifiedIdentity, type AuthDestination } from "@/lib/auth/identity";
 import { fromZodError, loginSchema, newPasswordSchema, type FormState } from "@/lib/validation";
 
 const emailSchema = z.object({ email: z.email("Enter a valid email address.").max(254) });
 const newCredentials = emailSchema.extend({ password: newPasswordSchema });
 const serviceUnavailable = "Authentication is temporarily unavailable.";
+
+function permitsAutoConfirmedDevelopmentSignup(origin: string) {
+  return process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+}
+
+function signupError(code: string | undefined): FormState {
+  switch (code) {
+    case "email_address_invalid":
+      return {
+        message: "Check the email address.",
+        errors: { email: ["Use an email address on a supported domain. Reserved test domains such as example.invalid are rejected."] },
+      };
+    case "email_address_not_authorized":
+      return { message: "The email service could not send a confirmation to that address." };
+    case "email_provider_disabled":
+    case "signup_disabled":
+      return { message: "Email sign-ups are disabled for this environment." };
+    case "over_email_send_rate_limit":
+    case "over_request_rate_limit":
+      return { message: "Too many signup attempts. Wait a few minutes and try again." };
+    case "weak_password":
+      return { message: "Choose a stronger password." };
+    default:
+      return { message: "Could not create an account. Try again later." };
+  }
+}
 
 export async function signUpAction(_: FormState, form: FormData): Promise<FormState> {
   const parsed = newCredentials.safeParse({ email: form.get("email"), password: form.get("password") });
@@ -19,21 +45,33 @@ export async function signUpAction(_: FormState, form: FormData): Promise<FormSt
   const config = authConfig();
   const client = await serverAuthClient();
   if (!config || !client) return { message: serviceUnavailable };
+  let next: AuthDestination | null = null;
+  let providerIssuedSession = false;
   try {
     const { error, data } = await client.auth.signUp({
       email: parsed.data.email.toLowerCase(), password: parsed.data.password,
       options: { emailRedirectTo: `${config.origin}/auth/confirm` },
     });
     if (data.session) {
-      // Fail closed if Confirm Email was disabled in the project dashboard.
-      await endSupabaseSession();
-      return { message: serviceUnavailable };
+      providerIssuedSession = true;
+      const verified = permitsAutoConfirmedDevelopmentSignup(config.origin) ? await verifiedSupabaseUser() : null;
+      if (verified && verified.user.id === data.user?.id && verified.user.email?.toLowerCase() === parsed.data.email.toLowerCase()) {
+        next = await resolveVerifiedIdentity(verified.user);
+      }
+      // Direct dev signup provisions new identities only. Legacy linking still requires the original credential.
+      if (!next || next === "/auth/link" || next === "/login?notice=unavailable") {
+        await endSupabaseSession();
+        return { message: serviceUnavailable };
+      }
     }
     if (error && !["user_already_exists", "email_exists"].includes(error.code ?? "")) {
-      return { message: error.code === "weak_password" ? "Choose a stronger password." : "Could not create an account. Try again later." };
+      return signupError(error.code);
     }
-  } catch { return { message: serviceUnavailable }; }
-  redirect("/check-email");
+  } catch {
+    if (providerIssuedSession) await endSupabaseSession().catch(() => {});
+    return { message: serviceUnavailable };
+  }
+  redirect(next ?? "/check-email");
 }
 
 export async function startSocialAction(form: FormData) {

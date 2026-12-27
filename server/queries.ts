@@ -246,7 +246,7 @@ export async function getHomePeople(userId: string, context: HomeContext) {
     peopleFilterOr.push({ community_members: { some: { community_id: { in: joinedCommunityIds } } } });
   }
 
-  const peopleCandidates = await prisma.users.findMany({
+  const [peopleCandidates, matchViewer] = await Promise.all([prisma.users.findMany({
     where: {
       AND: [visibleProfileWhere(userId), {
         id: { not: userId },
@@ -261,20 +261,23 @@ export async function getHomePeople(userId: string, context: HomeContext) {
       user_activity_preferences: { select: { category_id: true } },
       user_languages: { select: { language_id: true } },
       community_members: {
-        select: {
-          community_id: true,
-          communities: {
-            select: {
-              category: true,
-              custom_category: true,
-            },
-          },
-        },
+        where: { communities: { is: visibleCommunityWhere(userId) } },
+        select: { community_id: true, communities: { select: { category: true, custom_category: true } } },
       },
     },
     take: 40,
-  });
-  const currentMatchUser = toMatchableUser(currentUser);
+  }), prisma.users.findUnique({
+    where: { id: userId },
+    select: {
+      community_members: {
+        where: { communities: { is: visibleCommunityWhere(userId) } },
+        select: { community_id: true, communities: { select: { category: true, custom_category: true } } },
+      },
+      follows_follows_follower_idTousers: { select: { following_id: true } },
+      follows_follows_following_idTousers: { select: { follower_id: true } },
+    },
+  })]);
+  const currentMatchUser = toMatchableUser({ ...currentUser, ...matchViewer });
 
   return peopleCandidates
     .map((person) => {
@@ -493,6 +496,13 @@ export async function getHomeNearby(userId: string, context: HomeContext, now: D
 
 async function getProfilePageDataForTarget(viewerId: string, targetUserId: string) {
   const meetupFeedbackDelegate = getMeetupFeedbackDelegate();
+  const profilePlans = {
+    ...visibleActivityWhere(viewerId),
+    ...(viewerId !== targetUserId && {
+      invite_visibility: "PUBLIC" as const,
+      OR: [{ community_id: null }, { communities: { is: publicCommunityWhere(viewerId) } }],
+    }),
+  };
   const [user, viewerUser, posts, likedPostRows, savedPostRows, followerRows, followingRows, followerUsers, followingUsers, viewerFollowingRows, viewerFollow, trustFeedbackRows] = await Promise.all([
     prisma.users.findUnique({
       where: { id: targetUserId, AND: [visibleProfileWhere(viewerId)] },
@@ -543,6 +553,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
                 owner_id: true,
                 name: true,
                 slug: true,
+                cover_url: true,
                 description: true,
                 city: true,
                 country: true,
@@ -561,7 +572,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
           orderBy: { joined_at: "desc" },
         },
         activities: {
-          where: visibleActivityWhere(viewerId),
+          where: profilePlans,
           include: {
             communities: true,
             _count: {
@@ -573,7 +584,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
           orderBy: { created_at: "desc" },
         },
         activity_participants: {
-          where: { activities: { is: visibleActivityWhere(viewerId) } },
+          where: { activities: { is: profilePlans } },
           include: {
             activities: {
               include: {
@@ -600,15 +611,8 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
         user_languages: { select: { language_id: true } },
         user_activity_preferences: { select: { category_id: true } },
         community_members: {
-          select: {
-            community_id: true,
-            communities: {
-              select: {
-                category: true,
-                custom_category: true,
-              },
-            },
-          },
+          where: { communities: { is: visibleCommunityWhere(viewerId) } },
+          select: { community_id: true, communities: { select: { category: true, custom_category: true } } },
         },
         activity_participants: {
           select: {
@@ -630,6 +634,9 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
     prisma.posts.findMany({
       where: visiblePostWhere(viewerId, {
         author_id: targetUserId,
+        ...(viewerId !== targetUserId && {
+          OR: [{ activity_id: null }, { activities: { is: profilePlans } }],
+        }),
       }),
       include: feedPostInclude(viewerId),
       orderBy: { created_at: "desc" },
@@ -876,7 +883,15 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
     likedPosts: likedPostRows.map((row) => row.posts),
     savedPosts: savedPostRows.map((row) => row.posts),
     communities: visibleCommunities,
-    activities: visibleActivities,
+    activities: visibleActivities.map(({ id, creator_id, title, description, city, country, start_time, created_at, image_url, communities, _count }) => ({
+      id, creator_id, title, description, city, country, start_time, created_at, image_url,
+      communities: communities && { id: communities.id, name: communities.name, slug: communities.slug }, _count,
+    })),
+    sharedInterests: user.user_interests.filter(({ interest_id }) =>
+      viewerUser?.user_interests.some((entry) => entry.interest_id === interest_id)).map(({ interests }) => interests.name).sort(),
+    sharedCommunities: visibleCommunities.filter(({ id }) => viewerCommunityIds.has(id)).map(({ name, slug, cover_url }) => ({ name, slug, cover_url })),
+    sharedActivities: visibleActivities.filter(({ id }) => viewerUser?.activity_participants.some(({ activity_id }) => activity_id === id))
+      .map(({ id, title, start_time, city, image_url }) => ({ id, title, start_time, city, image_url })),
     followers,
     following,
     stats: {

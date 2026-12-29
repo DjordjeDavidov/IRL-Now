@@ -59,7 +59,12 @@ export function projectGeoapifyResult(raw: unknown, mode: LocationMode): Selecte
   if (!address || !validPoint(point)) return null;
   const exact = ["amenity", "building"].includes(String(kind)) || (kind === "street" && Boolean(row.housenumber));
   if (!exact && kind !== "street") return null;
-  return { mode, name, address, city, country, countryCode, source: "geoapify", providerId, credit, ...(exact && { point }) };
+  const venueCategory = trimmed(row.category, 100);
+  const publicVenue = kind === "amenity" && Boolean(trimmed(row.name, 140))
+    && /^(catering|commercial|entertainment|leisure|sport|tourism|education|cultural)(\.|$)/i.test(venueCategory)
+    && !/\b(private|residential|accommodation|childcare|kindergarten|residence|hotel|motel|guest_house)\b/i.test(venueCategory);
+  return { mode, name, address, city, country, countryCode, source: "geoapify", providerId, credit, ...(exact && { point }),
+    ...(publicVenue && { publicVenue: true }) };
 }
 
 class QuotaError extends Error {}

@@ -2,8 +2,8 @@ import { SyncUpPost } from "@/lib/post-types";
 
 type PostRecord = {
   id: string;
-  post_type: "STANDARD_POST" | "ALERT_POST" | "INVITE_POST" | "POLL_POST" | "COMMUNITY_POST" | "ACTIVITY_POST";
-  invite_visibility?: "PUBLIC" | "FOLLOWERS_FRIENDS" | null;
+  post_type: "STANDARD_POST" | "ALERT_POST" | "INVITE_POST" | "POLL_POST" | "COMMUNITY_POST" | "ACTIVITY_POST" | "MOMENT_POST";
+  invite_visibility?: "PUBLIC" | "FOLLOWERS_FRIENDS" | "PRIVATE" | null;
   title: string | null;
   content: string;
   image_url: string | null;
@@ -46,6 +46,7 @@ type PostRecord = {
     id: string;
     content: string;
     created_at: Date;
+    reply_link?: { parent_id: string } | null;
     users: {
       id: string;
       username: string;
@@ -76,6 +77,8 @@ function toPostType(postType: PostRecord["post_type"]): SyncUpPost["type"] {
       return "community_post";
     case "ACTIVITY_POST":
       return "activity_post";
+    case "MOMENT_POST":
+      return "moment_post";
     case "STANDARD_POST":
     default:
       return "standard_post";
@@ -123,17 +126,19 @@ export function mapPostRecordToPost(post: PostRecord, currentUserId: string): Sy
     },
     content: post.content,
     locationText: post.location_text,
-    contentDate: post.post_type === "STANDARD_POST" || post.post_type === "COMMUNITY_POST" || post.post_type === "ALERT_POST" ? post.starts_at : null,
+    contentDate: post.post_type === "STANDARD_POST" || post.post_type === "COMMUNITY_POST" || post.post_type === "ALERT_POST" || post.post_type === "MOMENT_POST" ? post.starts_at : null,
     imageUrl: post.image_url,
     createdAt: post.created_at,
     likesCount: post.post_likes.length,
     likedByCurrentUser: post.post_likes.some((like) => like.user_id === currentUserId),
     savedByCurrentUser: post.post_saves.some((save) => save.user_id === currentUserId),
     commentsCount: post.post_comments.length,
+    threaded: post.post_type === "MOMENT_POST" || post.post_comments.some((comment) => "reply_link" in comment),
     comments: post.post_comments.map((comment) => ({
       id: comment.id,
       content: comment.content,
       createdAt: comment.created_at,
+      parentId: comment.reply_link?.parent_id,
       author: {
         id: comment.users.id,
         username: comment.users.username,
@@ -255,6 +260,8 @@ export function mapPostRecordToPost(post: PostRecord, currentUserId: string): Sy
           status: derivedActivityStatus,
         },
       };
+    case "moment_post":
+      return { ...base, type: "moment_post" };
     case "standard_post":
     default:
       return {

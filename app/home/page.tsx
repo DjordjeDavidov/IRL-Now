@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronRight, MapPin } from "lucide-react";
 import {
   cancelActivityPostAction, createCommentAction, deleteOwnPostAction,
@@ -14,7 +14,16 @@ import { HomePlaceholder } from "@/components/home/home-placeholder";
 import { PostCard } from "@/components/post-card";
 import brand from "@/components/landing/landing.module.css";
 import styles from "@/components/home/home.module.css";
+import { OrganicMeasurement, SponsoredCard } from "@/components/monetization/measurement";
+import { InterestSuggestion, WelcomeGift } from "@/components/monetization/membership-controls";
+import { analyticsTicket } from "@/server/business-analytics";
+import { maybeGrantLaunchGift } from "@/server/membership";
+import { monetizationConfig } from "@/server/monetization-config";
+import { learnedInterests } from "@/server/personalization";
+import { feedPromotions } from "@/server/promotions";
 import { HomeAvailability } from "@/components/now/home-availability";
+import { BusinessUpdateCard } from "@/components/business/business-update-card";
+import { homeBusinessUpdates } from "@/server/business-updates";
 import { MatchBadge } from "@/components/match-badge";
 import { getConnectionStates } from "@/server/connections";
 import { formatHomeActivityTime, parseHomeFeedTab, type HomeFeedTab } from "@/lib/home-feed";
@@ -155,10 +164,12 @@ async function Communities({ context, viewerId }: { context: HomeContext; viewer
   );
 }
 
-async function Feed({ viewerId, tab }: { viewerId: string; tab: HomeFeedTab }) {
-  const records = await loadSection(() => getHomePosts(viewerId, tab));
+async function Feed({ viewerId, tab, city }: { viewerId: string; tab: HomeFeedTab; city: string | null }) {
+  const [records, updates] = await Promise.all([
+    loadSection(() => getHomePosts(viewerId, tab)), loadSection(() => homeBusinessUpdates(viewerId, tab, city)),
+  ]);
   if (!records) return <p className={styles.empty}>The feed could not load. Refresh to try again.</p>;
-  if (records.length === 0) {
+  if (records.length === 0 && !updates?.length) {
     return (
       <div className={styles.empty}>
         <p>{tab === "following" ? "There are no posts from people you follow yet." : "There are no posts to show yet."}</p>
@@ -166,15 +177,30 @@ async function Feed({ viewerId, tab }: { viewerId: string; tab: HomeFeedTab }) {
       </div>
     );
   }
-  return records.map((record) => {
-    const post = mapPostRecordToPost(record, viewerId);
-    return (
-      <PostCard key={post.id} post={post} homePublicationTime={formatDistanceToNow(post.createdAt)}
-        action={toggleLikeAction} saveAction={toggleSaveAction} commentAction={createCommentAction}
-        voteAction={voteOnPollAction} joinAction={joinActivityPostAction} cancelAction={cancelActivityPostAction}
-        deleteAction={deleteOwnPostAction} updateAction={updateActivityPostAction} />
-    );
+  const feed = [
+    ...records.map((record) => ({ kind: "post" as const, entry: mapPostRecordToPost(record, viewerId), time: record.created_at })),
+    ...(updates ?? []).map((entry) => ({ kind: "business" as const, entry, time: entry.created_at })),
+  ].sort((a, b) => b.time.getTime() - a.time.getTime()).slice(0, 20);
+  const offers = tab === "for-you" ? await loadSection(() => feedPromotions(viewerId, feed.length)) : null;
+  const spacing = monetizationConfig.promotion.organicSpacing;
+  return feed.map((item, index) => {
+    const after = index + 1;
+    const offer = after % spacing === 0 ? offers?.[after / spacing - 1] : undefined;
+    return <Fragment key={`${item.kind}:${item.entry.id}`}>
+      {item.kind === "business" ? <BusinessUpdateCard update={item.entry} viewerId={viewerId} /> :
+        <PostCard post={item.entry} homePublicationTime={formatDistanceToNow(item.time)}
+          action={toggleLikeAction} saveAction={toggleSaveAction} commentAction={createCommentAction}
+          voteAction={voteOnPollAction} joinAction={joinActivityPostAction} cancelAction={cancelActivityPostAction}
+          deleteAction={deleteOwnPostAction} updateAction={updateActivityPostAction} />}
+      {offer && <SponsoredCard offer={offer} />}
+    </Fragment>;
   });
+}
+
+async function LearnedSuggestion({ viewer }: { viewer: string }) {
+  const interests = await loadSection(() => learnedInterests(viewer, "organic"));
+  const interest = interests?.[0];
+  return interest ? <InterestSuggestion key={interest.id} interest={{ id: interest.id, name: interest.name }} /> : null;
 }
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -182,6 +208,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (!viewer.profile?.full_name) redirect(await signedInDestination(viewer.id, null));
 
   const tab = parseHomeFeedTab(params.tab);
+  const welcome = await loadSection(() => maybeGrantLaunchGift(viewer.id));
+  const activeTicket = analyticsTicket(viewer.id, viewer.id, "active");
   const now = new Date();
   const context = getHomeContext(viewer.id);
   const plans = loadSection(() => getHomePlans(viewer.id, now));
@@ -197,6 +225,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <ApplicationNavigation viewerId={viewer.id} logoutAction={logoutAction} />
         <main id="home-feed" className={styles.main}>
           <h1 className="sr-only">Home</h1>
+          {welcome && <WelcomeGift {...welcome} />}
+          {activeTicket && <OrganicMeasurement ticket={activeTicket} kind="active"><span className="block h-px" aria-hidden="true" /></OrganicMeasurement>}
           <div className={styles.feedToolbar}>
             <nav className={styles.tabs} aria-label="Home feed">
               <Link href="/home" aria-current={tab === "for-you" ? "page" : undefined} scroll={false}>For you</Link>
@@ -208,9 +238,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <Suspense fallback={<HomePlaceholder label="Loading nearby activities" />}>
             <Nearby context={context} viewerId={viewer.id} now={now} />
           </Suspense>
+          {tab === "for-you" && <Suspense><LearnedSuggestion viewer={viewer.id} /></Suspense>}
           <section aria-label={tab === "following" ? "Posts from people you follow" : "Posts for you"} className={styles.feed}>
             <Suspense key={tab} fallback={<HomePlaceholder label="Loading posts" large />}>
-              <Feed tab={tab} viewerId={viewer.id} />
+              <Feed tab={tab} viewerId={viewer.id} city={viewer.profile.city} />
             </Suspense>
           </section>
         </main>

@@ -29,6 +29,9 @@ function notificationDetails(row: Record) {
     : row.type === "CONNECTION_REQUESTED" ? "sent you a connection request."
     : row.type === "CONNECTION_ACCEPTED" ? "accepted your connection request."
     : row.type === "POST_LIKED" ? "liked your post."
+    : row.type === "POST_TAGGED" ? "tagged you in a post."
+    : row.type === "SAVED_SEARCH_MATCH" ? "A new plan matches your saved search."
+    : row.type === "POST_COMMENTED" ? "commented in a conversation."
     : row.type === "ACTIVITY_JOINED" ? "joined your plan."
     : row.type === "COMMUNITY_JOINED" ? "joined your community." : "";
   return { actor, name, action, href, summary: row.body ?? row.posts?.title ?? row.activities?.title ?? row.communities?.name };

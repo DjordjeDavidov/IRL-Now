@@ -5,6 +5,7 @@ export const postTypeValues = [
   "poll_post",
   "community_post",
   "activity_post",
+  "moment_post",
 ] as const;
 
 export type SyncUpPostType = (typeof postTypeValues)[number];
@@ -41,6 +42,7 @@ export type PostComment = {
   content: string;
   createdAt: Date;
   author: PostAuthor;
+  parentId?: string;
 };
 
 export type BasePost = {
@@ -60,6 +62,7 @@ export type BasePost = {
   community: PostCommunityBadge | null;
   activity: PostActivityBadge | null;
   isOwner: boolean;
+  threaded?: boolean;
 };
 
 export type StandardPost = BasePost & {
@@ -138,4 +141,5 @@ export type SyncUpPost =
   | InvitePost
   | PollPost
   | CommunityPost
-  | ActivityPost;
+  | ActivityPost
+  | (BasePost & { type: "moment_post" });

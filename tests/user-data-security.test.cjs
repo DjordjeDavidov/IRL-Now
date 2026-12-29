@@ -23,11 +23,13 @@ function load(file, mocks = {}) {
     URL,
     URLSearchParams,
     Response,
+    setTimeout,
     fetch: mocks.fetch,
     process: mocks.process ?? { env: {} },
     require(name) {
       if (name in mocks) return mocks[name];
       if (name === "server-only") return {};
+      if (name === "@/lib/people-search") return load("lib/people-search.ts");
       if (name === "@/lib/auth/config") return { isSupabaseAuthEnabled: () => false };
       if (name === "@/server/onboarding") return { signedInDestination: async (_id, name) => name ? "/home" : "/onboarding" };
       throw new Error(`Unexpected dependency: ${name}`);
@@ -35,6 +37,228 @@ function load(file, mocks = {}) {
   }, { filename: file });
   return exports;
 }
+
+
+test("Sprint 10 staff roles deny by default and require active AAL2 with a trusted factor", () => {
+  const policy = load("server/admin/policy.ts");
+  assert.equal(policy.authorization("OWNER", "ACTIVE", false, "aal1", true, "staff.manage"), false);
+  assert.equal(policy.authorization("OWNER", "ACTIVE", false, "aal2", false, "staff.manage"), false);
+  assert.equal(policy.authorization("OWNER", "SUSPENDED", false, "aal2", true, "staff.manage"), false);
+  assert.equal(policy.authorization("OWNER", "ACTIVE", true, "aal2", true, "portal.read"), false);
+  assert.equal(policy.authorization("OWNER", "ACTIVE", false, "aal2", true, "staff.manage"), true);
+  for (const role of ["ADMIN", "BUSINESS_OWNER", "MEMBER", "MODERATOR", "SUPPORT", "ANALYST", "BUSINESS_MANAGER", "FINANCE_MANAGER", "CONTENT_MANAGER"]) {
+    assert.equal(policy.canStaff(role, "staff.manage"), false, role);
+    assert.equal(policy.canStaff(role, "audit.read"), false, role);
+  }
+  assert.equal(policy.canStaff("FINANCE_MANAGER", "finance.read"), true);
+  assert.equal(policy.canStaff("FINANCE_MANAGER", "campaign.review"), false);
+  const now = new Date("2026-12-28T15:00Z");
+  const at = (s) => new Date(now.getTime() + s * 1000);
+  const pending = { role: "SUPPORT", status: "PENDING", recovery_pending: false, recovery_until: null };
+  assert.equal(policy.eligibility(pending, { expires_at: at(0), accepted_at: null, revoked_at: null }, now), false);
+  assert.equal(policy.eligibility(pending, { expires_at: at(100), accepted_at: at(-1), revoked_at: null }, now), false);
+  assert.equal(policy.eligibility(pending, { expires_at: at(100), accepted_at: null, revoked_at: null }, now), true);
+  assert.equal(policy.eligibility({ ...pending, status: "ACTIVE", recovery_pending: true }, null, now), false);
+  const limits = { idle: 60, absolute: 300, pending: 120 };
+  const session = { created_at: at(-30), last_seen_at: at(-25), mfa_at: at(-29), revoked_at: null };
+  assert.equal(policy.withinAdminSession(session, limits, now), true);
+  assert.equal(policy.withinAdminSession({ ...session, created_at: at(-300) }, limits, now), false);
+  assert.equal(policy.withinAdminSession({ ...session, created_at: at(-65), last_seen_at: at(-60) }, limits, now), false);
+  assert.equal(policy.withinAdminSession({ ...session, revoked_at: at(-1) }, limits, now), false);
+  assert.equal(policy.withinAdminSession({ ...session, mfa_at: null, created_at: at(-120) }, limits, now), false);
+  assert.equal(policy.isFreshMfa(at(-60), now, 60), false);
+});
+
+test("Sprint 10 admin verification uses verified provider claims, expiry and the confirmed identity", async () => {
+  const config = { ADMIN_SESSION_COOKIE: "test-admin-session", ADMIN_AUTH_COOKIE: "test-admin-provider",
+    adminAuthConfig: () => ({ origin: "http://localhost:3000", url: "https://provider.invalid", key: "synthetic-public" }) };
+  const provider = load("server/admin/provider.ts", {
+    "@/lib/auth/admin-config": config, "@supabase/ssr": {}, "next/headers": {}, zod: require("zod"),
+  });
+  const id = "f35a72b2-daa7-4f28-86ae-012dbfdcf2b2";
+  const sid = "ac9e2030-791c-4eb1-b529-a1c011b12419";
+  const now = new Date("2026-12-28T15:00Z");
+  const base = { sub: id, session_id: sid, aal: "aal2", exp: now.getTime() / 1000 + 30 };
+  const user = { id, email_confirmed_at: "2026-12-10", factors: [
+    { id: sid, factor_type: "totp", status: "verified", friendly_name: "Staff test", secret: "synthetic-secret-marker" },
+    { id: "irrelevant", factor_type: "phone", status: "verified" },
+  ] };
+  function client(claims, entry = user, error = null) {
+    return { auth: { getUser: async () => ({ data: { user: entry }, error: null }),
+      getClaims: async () => ({ data: { claims }, error }) } };
+  }
+  const verified = await provider.readStaffIdentity(client(base), now);
+  assert.equal(verified.providerSession, sid);
+  assert.equal(verified.factors.length, 1);
+  assert.doesNotMatch(JSON.stringify(verified), /synthetic-secret-marker/);
+  assert.equal(await provider.readStaffIdentity(client({ ...base, exp: base.exp - 30 }), now), null);
+  assert.equal(await provider.readStaffIdentity(client({ ...base, sub: sid }), now), null);
+  assert.equal(await provider.readStaffIdentity(client(base, user, new Error("unverified")), now), null);
+  assert.equal(await provider.readStaffIdentity(client(base, { ...user, email_confirmed_at: null }), now), null);
+});
+
+test("Sprint 10 direct enrollment requests require an authenticated staff stage and fresh admin MFA for backup", async () => {
+  let context = null;
+  let origin = false;
+  let enrollment = 0;
+  const endpoint = load("app/admin/mfa/enrollment/route.ts", {
+    zod: require("zod"), "next/server": { NextResponse: { json: (body, options) => ({ body, ...options }) } },
+    "@/server/admin/access": { adminSameOrigin: async () => origin, staffAuthentication: async () => context,
+      authorized: (proof, capability, fresh) => proof.aal === "aal2" && proof.fresh && fresh && capability === "security.self" },
+    "@/server/admin/mfa": { startTotpEnrollment: async () => {
+      enrollment++;
+      return { qr: Buffer.from([1, 2, 3]), factorId: "ac9e2030-791c-4eb1-b529-a1c011b12419" };
+    } },
+  });
+  const request = { json: async () => ({ mode: "backup" }) };
+  assert.equal((await endpoint.POST(request)).status, 403);
+  origin = true;
+  assert.equal((await endpoint.POST(request)).status, 401);
+  context = { aal: "aal1", fresh: true };
+  assert.equal((await endpoint.POST(request)).status, 403);
+  context = { aal: "aal2", fresh: false };
+  assert.equal((await endpoint.POST(request)).status, 403);
+  context = { aal: "aal2", fresh: true };
+  const image = await endpoint.POST(request);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(image.headers.get("Content-Type"), "image/png");
+  assert.equal(enrollment, 1);
+});
+
+test("Sprint 10 enrollment accepts the provider's large XML-prefixed QR and returns only PNG", async () => {
+  const sharp = require("sharp");
+  const { renderAuthenticatorQr } = load("server/admin/mfa.ts", {
+    sharp, "@/lib/auth/admin-config": {}, "@/lib/prisma": {}, "./access": {}, "./audit": {}, "./provider": {},
+  });
+  const svg = '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">' +
+    "<!--" + "x".repeat(360_000) + '--><rect width="32" height="32"/></svg>';
+  const raw = "data:image/svg+xml;utf-8," + svg;
+  assert.equal((await sharp(await renderAuthenticatorQr(raw)).metadata()).format, "png");
+  assert.equal((await sharp(await renderAuthenticatorQr("data:image/svg+xml;utf-8," + encodeURIComponent(svg))).metadata()).width, 32);
+  await assert.rejects(() => renderAuthenticatorQr("x".repeat(1_048_577)), /Invalid authenticator graphic/i);
+  await assert.rejects(() => renderAuthenticatorQr("data:text/html,<html></html>"), /Invalid authenticator graphic/i);
+});
+
+test("Sprint 10 admin admission, TOTP, staff permissions and immutable audit on isolated PostgreSQL", {
+  skip: !process.env.IRL_ADMIN_TEST_DATABASE_URL, timeout: 45_000,
+}, async () => {
+  const url = new URL(process.env.IRL_ADMIN_TEST_DATABASE_URL);
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.match(url.pathname, /^\/irl_sprint10_[a-z0-9_]+$/);
+  const db = new (require("@prisma/client").PrismaClient)({ datasourceUrl: url.href });
+  const crypto = require("node:crypto");
+  const policy = load("server/admin/policy.ts");
+  const audit = load("server/admin/audit.ts");
+  const limits = { pending: 600, idle: 60, absolute: 900, fresh: 60, invite: 900, attempts: 6, factorLimit: 3 };
+  const cookies = new Map();
+  const headerStore = () => ({ get: (name) => name === "origin" ? "http://localhost:3000" : null });
+  let selected;
+  const provider = {
+    adminProviderClient: async () => selected?.client,
+    setStaffSessionCookie: async (token) => {
+      selected.cookie = token;
+      cookies.set("admin-test", token);
+    },
+    readStaffIdentity: async (client) => client.identity,
+  };
+  const imports = {
+    "node:crypto": crypto, "next/headers": { cookies: async () => ({ get: (name) => ({ value: cookies.get(name) }) }), headers: async () => headerStore() },
+    "next/navigation": { redirect: (destination) => { throw new Error("redirect:" + destination); }, notFound: () => { throw new Error("not-found"); } },
+    "@/lib/auth/admin-config": { adminAuthConfig: () => ({ origin: "http://localhost:3000" }), ADMIN_SESSION_COOKIE: "admin-test", adminLimits: limits },
+    "@/lib/prisma": { prisma: db }, "./audit": audit, "./policy": policy, "./provider": provider,
+  };
+  const accessAdmin = load("server/admin/access.ts", imports);
+  const mfa = load("server/admin/mfa.ts", { ...imports, "./access": accessAdmin, sharp: require("sharp") });
+  const staffOps = load("server/admin/staff.ts", { ...imports, "./access": accessAdmin });
+  async function fixture(role, status = "ACTIVE") {
+    const userId = crypto.randomUUID(), providerSession = crypto.randomUUID();
+    await db.$executeRawUnsafe("INSERT INTO auth.users (id, email_confirmed_at, is_anonymous) VALUES ($1::uuid, now(), false)", userId);
+    await db.$executeRawUnsafe("INSERT INTO auth.sessions (id, user_id) VALUES ($1::uuid, $2::uuid)", providerSession, userId);
+    const staff = role ? await db.admin_staff.create({ data: { auth_user_id: userId, role, status } }) : null;
+    const factorId = crypto.randomUUID();
+    const identity = { userId, providerSession, aal: "aal1", factors: [] };
+    const client = { identity, auth: { mfa: {
+      enroll: async () => {
+        identity.factors.push({ id: factorId, status: "unverified", name: "IRL Now Staff fixture" });
+        return { error: null, data: { id: factorId, totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20"/></svg>' } } };
+      },
+      challengeAndVerify: async ({ factorId: target, code }) => {
+        if (code !== "123456" || target !== factorId) return { error: new Error("invalid") };
+        identity.aal = "aal2";
+        identity.factors[0].status = "verified";
+        return { error: null };
+      },
+      unenroll: async () => ({ error: null }),
+    } } };
+    return { userId, providerSession, staff, identity, client, factorId };
+  }
+  function use(account) {
+    selected = account;
+    if (account.cookie) cookies.set("admin-test", account.cookie);
+    else cookies.delete("admin-test");
+  }
+  try {
+    // Only the disposable loopback test database gets these minimal provider authority stand-ins.
+    await db.$executeRawUnsafe("CREATE SCHEMA IF NOT EXISTS auth");
+    await db.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY, email_confirmed_at timestamptz, is_anonymous boolean, deleted_at timestamptz, banned_until timestamptz)");
+    await db.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS auth.sessions (id uuid PRIMARY KEY, user_id uuid REFERENCES auth.users(id), not_after timestamptz)");
+    const normal = await fixture(null);
+    use(normal);
+    assert.equal(await accessAdmin.openStaffAdmission(normal.identity), false);
+    assert.equal(await accessAdmin.readAdminAccess("portal.read"), null);
+    const owner = await fixture("OWNER");
+    use(owner);
+    assert.equal(await accessAdmin.openStaffAdmission(owner.identity), true);
+    const ownerPending = await accessAdmin.staffAuthentication();
+    assert.equal(await accessAdmin.readAdminAccess("portal.read"), null);
+    assert.equal(await staffOps.staffDirectory(ownerPending), null);
+    const qr = await mfa.startTotpEnrollment(ownerPending, "initial");
+    assert.equal((await require("sharp")(qr.qr).metadata()).format, "png");
+    assert.equal(qr.factorId, owner.factorId);
+    assert.equal(await mfa.verifyAdminTotp(await accessAdmin.staffAuthentication(), owner.factorId, "999999", "initial"), false);
+    assert.equal(await accessAdmin.readAdminAccess("portal.read"), null);
+    assert.equal(await mfa.verifyAdminTotp(await accessAdmin.staffAuthentication(), owner.factorId, "123456", "initial"), true);
+    const proof = await accessAdmin.readAdminAccess("staff.manage", true);
+    assert.ok(proof);
+    assert.equal(await staffOps.changeStaff(proof, { operation: "role", staffId: owner.staff.id, role: "SUPPORT", reason: "ACCESS_REVIEW" }), "SELF_CHANGE");
+    await assert.rejects(() => db.admin_staff.update({ where: { id: owner.staff.id }, data: { status: "SUSPENDED" } }), /active Owner/i);
+    const guest = await fixture(null);
+    assert.equal(await staffOps.changeStaff(proof, { operation: "invite", authUser: guest.userId, role: "MODERATOR", reason: "TEAM_CHANGE" }), "applied");
+    guest.staff = await db.admin_staff.findUnique({ where: { auth_user_id: guest.userId } });
+    assert.equal(guest.staff.status, "PENDING");
+    await db.admin_invitations.updateMany({ where: { staff_id: guest.staff.id }, data: { expires_at: new Date(Date.now() - 1) } });
+    use(guest);
+    assert.equal(await accessAdmin.openStaffAdmission(guest.identity), false);
+    use(owner);
+    assert.equal(await staffOps.changeStaff(proof, { operation: "invite", authUser: guest.userId, role: "MODERATOR", reason: "TEAM_CHANGE" }), "applied");
+    use(guest);
+    assert.equal(await accessAdmin.openStaffAdmission(guest.identity), true);
+    await mfa.startTotpEnrollment(await accessAdmin.staffAuthentication(), "initial");
+    assert.equal(await mfa.verifyAdminTotp(await accessAdmin.staffAuthentication(), guest.factorId, "123456", "initial"), true);
+    const guestProof = await accessAdmin.readAdminAccess("portal.read", true);
+    assert.ok(guestProof);
+    assert.equal(await db.admin_invitations.count({ where: { staff_id: guest.staff.id, accepted_at: { not: null } } }), 1);
+    assert.equal(await mfa.verifyAdminTotp(guestProof, guest.factorId, "123456", "initial"), false);
+    assert.equal(await accessAdmin.readAdminAccess("staff.manage"), null);
+    assert.equal(await staffOps.changeStaff(guestProof, { operation: "role", staffId: guest.staff.id, role: "OWNER", reason: "ACCESS_REVIEW" }), "fresh-required");
+    use(owner);
+    assert.equal(await staffOps.changeStaff(proof, { operation: "suspend", staffId: guest.staff.id, role: "SUPPORT", reason: "SECURITY_RESPONSE" }), "applied");
+    use(guest);
+    assert.equal(await accessAdmin.readAdminAccess("portal.read"), null);
+    assert.equal(await db.admin_sessions.count({ where: { staff_id: guest.staff.id, revoked_at: { not: null } } }), 1);
+    use(owner);
+    await db.$executeRawUnsafe("DELETE FROM auth.sessions WHERE id = $1::uuid", owner.providerSession);
+    assert.equal(await accessAdmin.readAdminAccess("portal.read"), null);
+    const auditEvent = await db.admin_audit_events.findFirst({ where: { actor_staff_id: owner.staff.id, action: "TOTP_VERIFY", result: "FAILED" } });
+    assert.ok(auditEvent);
+    assert.doesNotMatch(JSON.stringify(auditEvent), /123456|999999/);
+    await assert.rejects(() => db.admin_audit_events.update({ where: { id: auditEvent.id }, data: { result: "SUCCESS" } }), /append-only/i);
+    await assert.rejects(() => db.admin_audit_events.delete({ where: { id: auditEvent.id } }), /append-only/i);
+  } finally {
+    await db.$disconnect();
+  }
+});
 
 const projections = load("lib/user-projections.ts");
 const privateFields = {
@@ -78,6 +302,463 @@ function assertSafe(value, allowEmail = false) {
     assertSafe(child, allowEmail);
   }
 }
+
+
+test("Sprint 9 pricing estimates preserve unknown token usage and never silently price an unreviewed model", () => {
+  const pricing = load("server/ai-pricing.ts");
+  assert.equal(pricing.aiPricing().model, "gemini-3.5-flash-lite");
+  assert.equal(pricing.costMicros(2_000, 600), 2100);
+  assert.equal(pricing.estimateFromUsage(undefined).estimated_micros, null);
+  assert.equal(pricing.estimateFromUsage({ promptTokenCount: 2_000 }).estimated_micros, null);
+  const usage = pricing.estimateFromUsage({ promptTokenCount: 2_000, candidatesTokenCount: 500, thoughtsTokenCount: 100, totalTokenCount: 2600 });
+  assert.equal(usage.reasoning_tokens, 100);
+  assert.equal(usage.estimated_micros, 2100);
+  assert.equal(load("server/ai-pricing.ts", { process: { env: { IRL_AI_MODEL: "unpriced-model" } } }).aiPricing(), null);
+  const config = load("server/monetization-config.ts", { process: { env: {
+    IRL_COMMERCIAL_SANDBOX: "true", IRL_AUTH_SITE_URL: "http://localhost:3000", VERCEL: "1",
+    IRL_SANDBOX_PROMOTIONS: "true", IRL_AI_PROVIDER_ENABLED: "true", IRL_AI_KILL_SWITCH: "true",
+  } } }).monetizationConfig;
+  assert.equal(config.promotions, false);
+  assert.equal(config.ai.enabled, false);
+});
+
+test("Sprint 9 AI quota exhaustion sends a safe response and keyword search still works", async () => {
+  class Unavailable extends Error { constructor(reason) { super(); this.reason = reason; } }
+  const http = { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } };
+  const api = load("app/api/ai-search/route.ts", { "next/server": http, zod: require("zod"),
+    "@/lib/session": { getSessionUserId: async () => viewer },
+    "@/server/ai-usage": { AiUnavailable: Unavailable, withAiSearchRun: () => { throw new Unavailable("quota"); } },
+    "@/lib/ai/services/ai-search": { runAiSearch: () => assert.fail("provider called after quota reached") },
+  });
+  assert.equal((await api.POST({ json: async () => ({ query: "Karting this weekend" }) })).status, 429);
+  const handler = load("app/api/search/route.ts", {
+    "next/server": http, "@/lib/user-projections": projections, "@/lib/session": { getSessionUserId: async () => viewer },
+    "@/server/content-access": access, "@/lib/people-search": load("lib/people-search.ts"), "@/lib/prisma": { prisma: {
+      users: { findFirst: async ({ where }) => {
+        assert.equal(where.profiles.is.profile_visibility, "PUBLIC");
+        assert.equal(where.status, "ACTIVE");
+        assert.equal(where.username.equals, "davidov.dj");
+        return { id: "exact", username: "davidov.dj", profiles: { full_name: "The Same Name" } };
+      }, findMany: async () => [
+        { id: "prefix", username: "davidov.djr", profiles: { full_name: "The Same Name" } },
+      ] },
+      communities: { findMany: () => assert.fail("handle-only lookup searched communities") },
+      activities: { findMany: () => assert.fail("handle-only lookup searched plans") },
+    } },
+  });
+  const result = await handler.GET({ url: "http://localhost/api/search?q=%40davidov.dj" });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.results.map(row => row.subtitle).join(","), "@davidov.dj,@davidov.djr");
+  assert.equal(result.body.results[0].title, result.body.results[1].title);
+  assertSafe(result.body);
+});
+
+test("Sprint 9 interests require distinct, recent public activity signals and exclude sensitive categories", () => {
+  const { affinityScores } = load("server/personalization.ts", {
+    "@/lib/prisma": {}, "@/server/content-access": {}, "@/server/now-interests": {}, "@/server/monetization-schema": {},
+  });
+  const now = new Date("2026-12-28T14:00Z");
+  const catalog = [{ id: "a", slug: "karting", name: "Karting" }, { id: "b", slug: "politics", name: "Politics" }];
+  const signal = (key, slug = "karting", date = now) => ({ key, date, weight: 3, activity: { activity_categories: { slug } } });
+  assert.equal(affinityScores([signal("one"), signal("one")], catalog, now).length, 0);
+  assert.equal(affinityScores([signal("one"), signal("two", "karting", new Date("2026-10-01"))], catalog, now).length, 0);
+  assert.equal(affinityScores([signal("one"), signal("two"), signal("three", "politics"), signal("four", "politics")], catalog, now)
+    .map(({ slug }) => slug).join(","), "karting");
+});
+
+test("Sprint 9 transactional AI, membership, promotion and analytics services on isolated PostgreSQL",
+  { skip: !process.env.IRL_MONETIZATION_TEST_DATABASE_URL, timeout: 60_000 }, async () => {
+    const endpoint = new URL(process.env.IRL_MONETIZATION_TEST_DATABASE_URL);
+    assert.equal(endpoint.hostname, "127.0.0.1");
+    assert.match(endpoint.pathname, /^\/irl_sprint9_[a-z0-9_]+$/);
+    const { PrismaClient } = require("@prisma/client");
+    const db = new PrismaClient({ datasourceUrl: endpoint.href });
+    const crypto = require("node:crypto");
+    const clock = new Date();
+    const testId = crypto.randomUUID().slice(0, 8);
+    const matches = [];
+    const identities = [];
+    let businessId;
+    let categoryId;
+    let interestId;
+    const env = { IRL_AUTH_SITE_URL: "http://localhost:3000", IRL_COMMERCIAL_SANDBOX: "true",
+      IRL_SANDBOX_PROMOTIONS: "true", IRL_SANDBOX_CHECKOUT: "true", IRL_SANDBOX_PREMIUM_GIFT: "true",
+      IRL_PREMIUM_GIFT_ELIGIBLE_SINCE: "2020-01-01", IRL_BUSINESS_ANALYTICS: "true",
+      IRL_ANALYTICS_SECRET: "synthetic-local-only-measurement-secret", IRL_AI_PROVIDER_ENABLED: "true",
+      GEMINI_API_KEY: "synthetic-local-only", IRL_AI_FREE_MONTHLY: "1", IRL_AI_ACCOUNT_REQUESTS_PER_MINUTE: "25",
+      IRL_AI_PLATFORM_REQUESTS_PER_MINUTE: "80", IRL_AI_DAILY_USD_MICROS: "340000",
+      IRL_SANDBOX_MIN_BUDGET_EUR_MINOR: "1", IRL_SANDBOX_CPM_EUR_MINOR: "1000",
+    };
+    const config = load("server/monetization-config.ts", { process: { env } });
+    const core = { "@/lib/prisma": { prisma: db }, "@/server/monetization-config": config,
+      "@/server/monetization-schema": { hasMonetization: async () => true } };
+    const membership = load("server/membership.ts", core);
+    const people = load("server/personalization.ts", { ...core, "@/server/content-access": access,
+      "@/server/now-interests": { hasNowMode: async () => true } });
+    const tickets = load("server/measurement-tickets.ts", { "node:crypto": crypto, zod: require("zod"), process: { env } });
+    const accessService = load("server/business-access.ts", { ...core, "@/server/content-access": access });
+    const business = load("server/business.ts", { ...core, "@/server/content-access": access,
+      "@/server/business-access": accessService, "@/server/sprint-five": { hasBusinessTables: async () => true } });
+    const promotion = load("server/promotions.ts", { ...core, "node:crypto": crypto, "@/lib/discover": discoverRules, "@/server/business": business,
+      "@/server/business-access": accessService, "@/server/membership": membership,
+      "@/server/measurement-tickets": tickets, "@/server/personalization": people });
+    const analytics = load("server/business-analytics.ts", { ...core, "@/server/business": business,
+      "@/server/business-access": accessService, "@/server/measurement-tickets": tickets, "@/server/personalization": people });
+    const searchService = load("server/saved-searches.ts", { ...core, "@/lib/discover": discoverRules, "@/server/membership": membership,
+      "@/server/discover": { discoverPlanWhere: (id) => access.upcomingActivityWhere(id, new Date()) } });
+    const destinations = load("server/destinations.ts", { ...core, "@/lib/discover": discoverRules,
+      "@/server/business": business, "@/server/personalization": people });
+    const attempts = [];
+    const ai = load("server/ai-usage.ts", { ...core, process: { env }, "@/server/membership": membership, "@/server/ai-pricing": load("server/ai-pricing.ts"),
+      "@google/genai": { ThinkingLevel: { MINIMAL: "MINIMAL" }, GoogleGenAI: class {
+        constructor(options) { assert.equal(options.httpOptions.retryOptions.attempts, 1); }
+        models = { generateContent: async (request) => {
+          assert.equal(request.model, "gemini-3.5-flash-lite");
+          attempts.push(1);
+          if (attempts.length === 1) throw Object.assign(new Error("synthetic provider overload"), { status: 503 });
+          return { text: '{"results":[]}', usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, thoughtsTokenCount: 0, totalTokenCount: 120 } };
+        } };
+      } },
+    });
+    async function account(label, role = "USER") {
+      const row = await db.users.create({ data: {
+        username: "s9_" + testId + "_" + label, email: testId + label + "@example.invalid",
+        role, email_verified: true, password_hash: "synthetic-only",
+        profiles: { create: { full_name: "Sprint Nine " + label, city: "Belgrade", country: "Serbia" } },
+        onboarding_states: { create: { intent: "PERSONAL", age_confirmed_at: clock } },
+      } });
+      identities.push(row.id);
+      return row.id;
+    }
+    try {
+      const [owner, first, second, third, admin] = await Promise.all([account("owner"), account("first"), account("second"), account("third"), account("admin", "ADMIN")]);
+      const gift = await Promise.all([membership.maybeGrantLaunchGift(first), membership.maybeGrantLaunchGift(first)]);
+      assert.ok(gift[0]?.title);
+      assert.equal(await db.membership_grants.count({ where: { account_id: first, source: "GIFT" } }), 1);
+      assert.equal((await membership.getMembership(first)).tier, "Gifted Premium");
+      assert.equal((await membership.getMembership(first, db, new Date(Date.now() + 91 * 86_400_000))).tier, "Free");
+      await membership.dismissPremiumWelcome(first);
+      assert.equal(await membership.maybeGrantLaunchGift(first), null);
+      const event = { id: crypto.randomUUID(), account: first, currency: "EUR", type: "RENEW" };
+      assert.equal(await membership.applySandboxMembershipEvent(event), "applied");
+      assert.equal(await membership.applySandboxMembershipEvent(event), "duplicate");
+      assert.equal((await membership.getMembership(first)).tier, "Premium");
+      assert.equal(await db.subscription_receipts.count({ where: { event: { account_id: first } } }), 1);
+      await membership.applySandboxMembershipEvent({ ...event, type: "CANCEL", id: crypto.randomUUID() });
+      assert.equal((await membership.getMembership(first)).state, "Cancels at period end");
+      await membership.applySandboxMembershipEvent({ ...event, type: "REFUND", id: crypto.randomUUID() });
+      assert.equal((await membership.getMembership(first)).tier, "Gifted Premium");
+
+      const requested = crypto.randomUUID();
+      const result = await ai.withAiSearchRun(second, requested, () => ai.generateManagedJson("search", second, "fixture ranking", { maxOutputTokens: 50 }, JSON.parse));
+      assert.equal(result.results.length, 0);
+      assert.equal(attempts.length, 2);
+      assert.equal(await ai.aiMonthlySearches(second), 1);
+      await assert.rejects(() => ai.withAiSearchRun(second, requested, async () => null), (error) => error.reason === "duplicate");
+      await assert.rejects(() => ai.withAiSearchRun(second, crypto.randomUUID(), async () => null), (error) => error.reason === "quota");
+      await assert.rejects(() => ai.withAiSearchRun(third, crypto.randomUUID(), async () => { throw Error("fixture failure"); }));
+      assert.equal(await ai.aiMonthlySearches(third), 0);
+      const attemptsStored = await db.ai_provider_attempts.findMany({ where: { account_id: second }, orderBy: { started_at: "asc" } });
+      assert.equal(attemptsStored.length, 2);
+      assert.equal(attemptsStored[0].estimated_micros, null);
+      assert.equal(attemptsStored[1].estimated_micros, 80);
+      const contention = await Promise.allSettled([
+        ai.reserveAiAttempt("search", third, 145_000),
+        ai.reserveAiAttempt("search", third, 145_000),
+      ]);
+      assert.equal(contention.filter(({ status }) => status === "fulfilled").length, 1);
+      assert.equal(contention.find(({ status }) => status === "rejected").reason.reason, "budget");
+
+      let category = await db.activity_categories.findUnique({ where: { slug: "karting" } });
+      if (!category) { category = await db.activity_categories.create({ data: { slug: "karting", name: "Synthetic Karting " + testId } }); categoryId = category.id; }
+      let interest = await db.interests.findUnique({ where: { slug: "karting" } });
+      if (!interest) { interest = await db.interests.create({ data: { slug: "karting", name: "Synthetic Karting " + testId } }); interestId = interest.id; }
+      for (const actor of [first, second, third, owner]) {
+        await people.updateDiscoveryPreferences(actor, { organic_affinities: true, personalized_ads: true, analytics_opt_out: false, destination_events: true }, false);
+      }
+      const created = await db.business_profiles.create({ data: { owner_id: owner, name: "Sandbox Venue",
+        city: "Belgrade", country: "Serbia", category: "sports", address: "Synthetic venue",
+        latitude: 44.81, longitude: 20.46, description: "Synthetic" } });
+      businessId = created.id;
+      const venue = await db.business_events.create({ data: { business_id: businessId, category_id: category.id,
+        title: "Sandbox Karting", description: "Synthetic", start_time: new Date(Date.now() + 4 * 86_400_000), timezone: "Europe/Belgrade" } });
+      for (const actor of [first, second, owner]) await db.user_interests.create({ data: { user_id: actor, interest_id: interest.id } });
+      const settings = { targetKind: "EVENT", targetId: venue.id, objective: "REACH", category: "karting",
+        region: false, start: config.utcPeriods(new Date()).day, end: new Date(Date.now() + 2 * 86_400_000),
+        dailyMinor: 2, totalMinor: 2 };
+      assert.equal(await promotion.createCampaign(third, businessId, settings), null);
+      const campaign = await promotion.createCampaign(owner, businessId, settings);
+      assert.ok(campaign);
+      assert.equal(await promotion.changeCampaign(owner, businessId, campaign.id, "activate"), false);
+      assert.equal(await promotion.changeCampaign(owner, businessId, campaign.id, "submit"), true);
+      assert.equal(await promotion.reviewCampaign(owner, campaign.id, true, "self approval"), false);
+      assert.equal(await promotion.reviewCampaign(admin, campaign.id, true, "Eligible sandbox fixture"), true);
+      assert.equal(await promotion.changeCampaign(owner, businessId, campaign.id, "activate"), true);
+      assert.equal((await promotion.feedPromotions(first, 20)).length, 0);
+      assert.equal((await promotion.feedPromotions(third, 20)).length, 0);
+      assert.equal((await promotion.feedPromotions(owner, 20)).length, 0);
+      assert.equal((await promotion.feedPromotions(second, 9)).length, 0);
+      const campaigns = await Promise.all(Array.from({ length: 3 }, () => promotion.feedPromotions(second, 20)));
+      assert.ok(campaigns.every((items) => items[0]?.id === campaign.id));
+      const views = await Promise.all(campaigns.map(([item]) => promotion.beginPromotionViewport(second, item.ticket)));
+      assert.ok(views.every(Boolean));
+      assert.equal(await promotion.billSandboxImpression(second, views[0]), false);
+      assert.equal(await promotion.billSandboxImpression(third, views[0], new Date(Date.now() + 1200)), false);
+      const billed = await Promise.all(views.map((ticket) => promotion.billSandboxImpression(second, ticket, new Date(Date.now() + 1200))));
+      assert.equal(billed.filter(Boolean).length, 2);
+      assert.equal(await promotion.billSandboxImpression(second, views[billed.indexOf(true)], new Date(Date.now() + 1300)), false);
+      const ledger = await db.promotion_ledger.aggregate({ where: { campaign_id: campaign.id }, _sum: { amount_minor: true } });
+      assert.equal(ledger._sum.amount_minor, 2);
+      assert.equal((await promotion.feedPromotions(second, 20)).length, 0);
+      assert.equal(await promotion.reportPromotion(second, campaigns[0][0].ticket, true), true);
+      assert.equal(await promotion.changeCampaign(owner, businessId, campaign.id, "cancel"), true);
+      assert.equal(await promotion.promotionCredit(admin, campaign.id, 1, crypto.randomUUID()), true);
+
+      const measurement = (actor, target, act) => tickets.issueMeasurement(actor, target, act, new Date(Date.now() - 1500));
+      const view = measurement(second, businessId, "profile");
+      assert.equal(await analytics.recordBusinessAnalytics(second, [{ ticket: view, kind: "view" }, { ticket: view, kind: "view" }]), 1);
+      assert.equal(await analytics.recordBusinessAnalytics(owner, [{ ticket: view, kind: "view" }]), 0);
+      assert.equal(await analytics.recordBusinessAnalytics(second, [{ ticket: measurement(second, venue.id, "event"), kind: "booking" }]), 0);
+      assert.equal(await analytics.readBusinessInsights(third, businessId, 7), null);
+      const stats = await analytics.readBusinessInsights(owner, businessId, 7);
+      assert.equal(stats.profileViews, 1);
+      assert.equal(stats.reach, 1);
+      assert.equal(stats.booking, 0);
+      assert.equal(await analytics.recordBusinessAnalytics(second, [{ ticket: measurement(second, venue.id, "event"), kind: "details" }]), 1);
+
+      assert.equal(await destinations.reviewDestinationEvent(owner, venue.id, true), false);
+      assert.equal(await destinations.reviewDestinationEvent(admin, venue.id, true), true);
+      const eventFilters = discoverRules.readDiscoverFilters(new URLSearchParams("tab=events&city=nis"));
+      assert.equal((await destinations.destinationEvents(first, "Serbia", eventFilters))[0]?.id, venue.id);
+      assert.equal((await destinations.destinationEvents(first, "Serbia", { ...eventFilters, view: "map" })).length, 0);
+      assert.equal(await searchService.storeSavedSearch(third, new URLSearchParams("q=karting"), true), false);
+      assert.equal(await searchService.storeSavedSearch(first, new URLSearchParams("q=karting&time=seven"), true), true);
+      assert.equal((await searchService.savedSearches(first))[0].time, "seven");
+      for (const index of [0, 1]) {
+        const activity = await db.activities.create({ data: { creator_id: third, title: "Synthetic affinity " + index,
+          category_id: category.id, city: "Belgrade", created_at: new Date(Date.now() + 10),
+          start_time: new Date(Date.now() + 86_400_000) } });
+        matches.push(activity.id);
+      }
+      const firstAlert = await searchService.reconcileSavedSearches(new Date(Date.now() + 200));
+      assert.equal(firstAlert.sent, 2);
+      assert.equal((await searchService.reconcileSavedSearches(new Date(Date.now() + 300))).sent, 0);
+      assert.equal(await db.notifications.count({ where: { user_id: first, type: "SAVED_SEARCH_MATCH" } }), 2);
+      assert.equal((await people.learnedInterests(third, "organic"))[0]?.slug, "karting");
+      assert.equal(await db.user_interests.count({ where: { user_id: third } }), 0);
+      assert.equal(await people.giveAffinityFeedback(third, interest.id, "dismiss"), true);
+      assert.equal((await people.learnedInterests(third, "organic")).length, 0);
+      await people.updateDiscoveryPreferences(third, { organic_affinities: true, personalized_ads: false, analytics_opt_out: true, destination_events: true }, true);
+      assert.equal((await people.learnedInterests(third, "organic")).length, 0);
+      assert.equal(await analytics.recordBusinessAnalytics(third, [{ ticket: measurement(third, businessId, "profile"), kind: "view" }]), 0);
+    } finally {
+      if (businessId) await db.business_profiles.deleteMany({ where: { id: businessId } });
+      await db.ai_provider_attempts.deleteMany({ where: { account_id: { in: identities } } });
+      await db.activities.deleteMany({ where: { id: { in: matches } } });
+      await db.users.deleteMany({ where: { id: { in: identities } } });
+      if (interestId) await db.interests.deleteMany({ where: { id: interestId } });
+      if (categoryId) await db.activity_categories.deleteMany({ where: { id: categoryId } });
+      await db.$disconnect();
+    }
+  });
+
+test("Moments use an independent publication window, cache expiry and heat contribution", () => {
+  const rules = load("lib/social-feed.ts");
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  assert.equal(rules.momentWindowHours(), 24);
+  assert.equal(rules.momentWindowHours("12"), 12);
+  assert.equal(rules.momentWindowHours("1000"), 24);
+  assert.equal(rules.experienceDate("2026-02-31", new Date(now)), undefined);
+  assert.equal(rules.experienceDate("2027-01-01", new Date(now)), undefined);
+  const memo = load("lib/discover-map-cache.ts", { "@/lib/discover": discoverRules });
+  const point = { latitude: 44.81, longitude: 20.45 };
+  const moment = { id: "m", type: "moment", venue: "Test venue", point, publishedAt: new Date(now - 60_000).toISOString(), expiresAt: new Date(now + 1000).toISOString() };
+  const plan = { id: "p", type: "plan", venue: moment.venue, point, startsAt: new Date(now + 5000).toISOString() };
+  const venues = discoverRules.groupMapVenues([moment, plan]);
+  const entry = { id: "city", fetchedAt: now, bounds: { south: 44.7, west: 20.3, north: 44.9, east: 20.6 }, data: { venues, limited: false } };
+  assert.equal(venues.length, 1);
+  assert.equal(discoverRules.publicMomentHeatFeatures(venues).features.length, 1);
+  assert.equal(discoverRules.publicPlanHeatFeatures(venues).features.length, 1);
+  assert.equal(memo.mapCachedPlans([entry], now, 40000).length, 2);
+  assert.equal(memo.mapCachedPlans([entry], now + 1000, 40000).map(({ id }) => id).join(","), "p");
+  assert.equal(memo.mapCoverage(entry.bounds, entry.bounds, new Map([["city", entry]]), now + 1000, 40000).requested.length, 0);
+  const parsed = discoverRules.readDiscoverFilters(new URLSearchParams("view=map&city=belgrade&layer=moments&category=sport"));
+  assert.match(discoverRules.discoverHref(parsed), /layer=moments/);
+});
+
+test("social photo re-encoding strips metadata and rejects spoofed or damaged uploads", async () => {
+  const sharp = require("sharp");
+  const photo = load("server/social-media.ts", { sharp, "node:crypto": require("node:crypto"), "@/lib/supabase": {},
+    "@/server/post-media": { supportedPostPhoto: () => true }, "@/server/plan-queries": {} });
+  const buffer = await sharp({ create: { width: 12, height: 18, channels: 3, background: "#5143da" } })
+    .jpeg().withExif({ IFD0: { Artist: "Synthetic location source" } }).toBuffer();
+  assert.ok((await sharp(buffer).metadata()).exif);
+  const safe = await photo.cleanSocialPhoto(new File([buffer], "test.jpg", { type: "image/jpeg" }));
+  const metadata = await sharp(safe).metadata();
+  assert.equal(metadata.format, "webp");
+  assert.equal(metadata.exif, undefined);
+  assert.equal(await photo.cleanSocialPhoto(new File([buffer], "spoof.png", { type: "image/png" })), null);
+  assert.equal(await photo.cleanSocialPhoto(new File(["invalid"], "corrupt.jpg", { type: "image/jpeg" })), null);
+});
+
+test("Moments, replies, tags and business updates enforce authorization on disposable PostgreSQL", { skip: !process.env.IRL_SOCIAL_TEST_DATABASE_URL, timeout: 60000 }, async () => {
+  const endpoint = new URL(process.env.IRL_SOCIAL_TEST_DATABASE_URL);
+  assert.equal(endpoint.hostname, "127.0.0.1");
+  assert.match(endpoint.pathname, /^\/irl_sprint8_[a-z0-9_]+$/);
+  const pkg = require("@prisma/client");
+  const prisma = new pkg.PrismaClient({ datasourceUrl: endpoint.href });
+  const { AsyncLocalStorage } = require("node:async_hooks");
+  const request = new AsyncLocalStorage();
+  const crypto = require("node:crypto");
+  const marker = crypto.randomUUID().slice(0, 8);
+  const testUsers = [];
+  let category;
+  let failures = false;
+  let changes = 0;
+  const paths = new Set();
+  const rules = load("lib/social-feed.ts");
+  const redirectError = new Error("Synthetic redirect");
+  const mocks = {
+    "@/lib/prisma": { prisma }, "@/lib/prisma-generated": pkg, "@/lib/social-feed": rules,
+    "@/lib/discover": discoverRules, "@/lib/location": load("lib/location.ts", { "@/lib/discover": discoverRules }),
+    "@/server/plan-queries": { activityIdPattern: chat.chatIdPattern }, "@/server/content-access": access,
+    "@/server/auth": { getCurrentUserOrRedirect: async () => request.getStore() },
+    "@/server/discover-map-invalidation": { invalidateDiscoverMap: async () => { changes++; } },
+    "@/server/location-service": { verifiedLocation: (receipt) => receipt === "synthetic-public-venue" ? {
+      mode: "place", publicVenue: true, point: { latitude: 44.81, longitude: 20.45 }, address: "Synthetic Karting Hall, Belgrade",
+      name: "Synthetic Karting Hall", city: "Belgrade", country: "Serbia", providerId: "synthetic-public-venue",
+    } : null },
+    "@/server/social-media": {
+      cleanSocialPhoto: async () => Buffer.from("authorized synthetic bytes"),
+      uploadSocialPhoto: async (kind, id) => {
+        if (failures) return null;
+        const path = `${kind}/${id}/${crypto.randomUUID()}.webp`;
+        paths.add(path);
+        return path;
+      },
+      readSocialPhoto: async (_kind, _id, path) => paths.has(path) ? new Blob(["authorized synthetic bytes"]) : null,
+      removeSocialPhoto: async (_kind, _id, path) => { paths.delete(path); },
+    },
+    "node:crypto": crypto, "next/cache": { revalidatePath() {} },
+    "next/navigation": { redirect: () => { throw redirectError; } },
+    "@/lib/interaction-state": load("lib/interaction-state.ts"), "@/lib/image-upload": {},
+    "@/lib/create-content": unifiedCreate, "@/lib/session": { getSessionUserId: async () => request.getStore()?.id },
+    "@/server/plan-mutations": {}, "@/server/activity-participation": {}, "@/server/storage": {},
+    "@/server/post-media": { readPrivatePostPhoto: async () => null }, "@/server/sprint-five": {},
+  };
+  mocks["@/lib/validation"] = load("lib/validation.ts", { zod: require("zod"), "@/lib/prisma-generated": pkg, "@/lib/post-types": load("lib/post-types.ts") });
+  mocks["@/server/social-schema"] = load("server/social-schema.ts", mocks);
+  mocks["@/server/friend-tags"] = load("server/friend-tags.ts", mocks);
+  mocks["@/server/create-queries"] = load("server/create-queries.ts", mocks);
+  mocks["@/server/business-access"] = load("server/business-access.ts", mocks);
+  mocks["@/server/business"] = load("server/business.ts", mocks);
+  const moments = mocks["@/server/moments"] = load("server/moments.ts", mocks);
+  const momentActions = load("actions/moments.ts", mocks);
+  const businessActions = load("actions/business-updates.ts", mocks);
+  const feed = load("actions/feed.ts", mocks);
+  const media = load("app/api/posts/[id]/image/route.ts", mocks);
+  const form = (values) => {
+    const data = new FormData();
+    for (const [key, value] of Object.entries(values)) data.set(key, value);
+    return data;
+  };
+  const photo = new File(["synthetic"], "card.jpg", { type: "image/jpeg" });
+  const place = "Synthetic Karting Hall, Belgrade";
+  const post = async (viewer, values, id = null) => request.run(viewer, () => momentActions.saveMomentAction(id, { message: "" }, form(values)));
+  const city = discoverRules.discoverCities[0];
+  const map = (viewer, now) => moments.getMapMoments(viewer.id, city, { q: "", category: "" }, city.bounds, now);
+  const pins = (result) => result.venues.flatMap((venue) => venue.plans).map(({ id }) => id);
+  async function user(name, personal = true) {
+    const row = await prisma.users.create({ data: { username: `s8_${marker}_${name}`, email: `s8_${marker}_${name}@example.invalid`,
+      password_hash: "synthetic-disabled", ...(personal && { profiles: { create: { full_name: name, city: "Belgrade" } } }),
+    }, select: { id: true } });
+    testUsers.push(row.id);
+    return { ...row, profile: personal ? { full_name: name, profile_visibility: "PUBLIC" } : null };
+  }
+  assert.equal(await prisma.users.count(), 0, "The regression database must be disposable and empty");
+  try {
+    const a = await user("alice"), b = await user("boris"), c = await user("clara"), owner = await user("business", false);
+    const [low, high] = [a.id, b.id].sort();
+    await prisma.connections.create({ data: { user_low_id: low, user_high_id: high, requester_id: a.id, accepted_at: new Date() } });
+    assert.equal((await mocks["@/server/friend-tags"].searchFriendTags(a.id, "boris")).length, 1);
+    assert.equal((await mocks["@/server/friend-tags"].searchFriendTags(a.id, "clara")).length, 0);
+    const standard = await request.run(a, () => feed.createPostAction({ message: "" }, form({ postType: "standard_post", content: "Ordinary Post", friend_tags: b.id })));
+    assert.ok(standard.success);
+    const input = { audience: "PUBLIC", content: "Synthetic Moment", location: place, image: photo, friend_tags: b.id };
+    failures = true;
+    assert.match((await post(a, input)).message, /upload/i);
+    assert.equal(await prisma.posts.count({ where: { post_type: "MOMENT_POST" } }), 0);
+    failures = false;
+    await assert.rejects(post(a, input), (error) => error === redirectError);
+    const first = await prisma.posts.findFirstOrThrow({ where: { post_type: "MOMENT_POST" }, select: { id: true, activity_id: true, created_at: true } });
+    assert.equal(first.activity_id, null);
+    assert.equal(pins(await map(b)).length, 0);
+    assert.equal(await prisma.notifications.count({ where: { user_id: b.id, related_post_id: first.id, type: "POST_TAGGED" } }), 1);
+    const publicOptIn = { ...input, shareOnMap: "yes", locationReceipt: "synthetic-public-venue", editTags: "yes" };
+    await assert.rejects(post(a, publicOptIn, first.id), (error) => error === redirectError);
+    assert.equal(pins(await map(b)).join(","), first.id);
+    assert.equal(pins(await map(b, new Date(first.created_at.getTime() + 25 * 3_600_000))).length, 0);
+    assert.equal(await prisma.posts.count({ where: { id: first.id } }), 1);
+    assert.equal(await prisma.notifications.count({ where: { user_id: b.id, related_post_id: first.id, type: "POST_TAGGED" } }), 1);
+    await request.run(b, () => momentActions.removeOwnTag(form({ postId: first.id })));
+    await assert.rejects(post(a, publicOptIn, first.id), (error) => error === redirectError);
+    assert.equal(await prisma.notifications.count({ where: { user_id: b.id, related_post_id: first.id, type: "POST_TAGGED" } }), 0);
+    const getPhoto = (viewer, id) => request.run(viewer, () => media.GET(new Request("http://local/"), { params: Promise.resolve({ id }) }));
+    assert.equal((await getPhoto(c, first.id)).status, 200);
+    await assert.rejects(post(a, { ...input, audience: "PRIVATE" }, first.id), (error) => error === redirectError);
+    assert.equal(pins(await map(b)).length, 0);
+    assert.equal((await getPhoto(c, first.id)).status, 404);
+    assert.equal((await getPhoto(a, first.id)).status, 200);
+    assert.match((await post(a, { ...publicOptIn, audience: "FOLLOWERS_FRIENDS" }, first.id)).message, /public audience/i);
+    await assert.rejects(post(a, publicOptIn, first.id), (error) => error === redirectError);
+    await prisma.blocks.create({ data: { blocker_id: b.id, blocked_id: a.id } });
+    assert.equal(pins(await map(b)).length, 0);
+    assert.equal((await getPhoto(b, first.id)).status, 404);
+    await prisma.blocks.deleteMany({ where: { blocker_id: b.id, blocked_id: a.id } });
+    const plan = await prisma.activities.create({ data: { creator_id: a.id, title: "Synthetic past plan", start_time: new Date(Date.now() - 3600000),
+      max_participants: 8, activity_participants: { create: [{ user_id: a.id }, { user_id: b.id }] } }, select: { id: true } });
+    await assert.rejects(post(b, { ...input, activity: plan.id }), (error) => error === redirectError);
+    assert.equal(await prisma.activity_participants.count({ where: { activity_id: plan.id } }), 2);
+    assert.equal(await prisma.posts.count({ where: { post_type: "MOMENT_POST", activity_id: plan.id, author_id: b.id } }), 1);
+    const comment = (viewer, data) => request.run(viewer, () => feed.createCommentAction(undefined, form(data)));
+    assert.equal((await comment(b, { postId: first.id, content: "First comment" })).status, "success");
+    const parent = await prisma.post_comments.findFirstOrThrow({ where: { post_id: first.id }, select: { id: true } });
+    assert.equal((await comment(c, { postId: first.id, content: "A reply", parentId: parent.id })).status, "success");
+    assert.equal((await comment(c, { postId: standard.redirectTo.split("/").pop(), content: "Cross-post reply", parentId: parent.id })).status, "error");
+    assert.equal(await prisma.post_comments.count({ where: { post_id: first.id } }), 2);
+    const initialChanges = changes;
+    assert.equal((await request.run(a, () => feed.deleteOwnPostAction(undefined, form({ postId: first.id })))).status, "success");
+    assert.ok(changes > initialChanges);
+    assert.equal(pins(await map(c)).length, 0);
+    assert.equal((await getPhoto(a, first.id)).status, 404);
+
+    category = await prisma.activity_categories.create({ data: { name: marker, slug: `test-s8-${marker}` }, select: { id: true } });
+    const venue = await prisma.business_profiles.create({ data: { owner_id: owner.id, name: "Synthetic Studio", category: "culture",
+      description: "", address: place, city: "Belgrade", country: "Serbia", latitude: 44.81, longitude: 20.45,
+    }, select: { id: true } });
+    const event = await prisma.business_events.create({ data: { business_id: venue.id, title: "Existing event", description: "", start_time: new Date(),
+      timezone: "Europe/Belgrade", category_id: category.id }, select: { id: true } });
+    const publish = (viewer, update) => request.run(viewer, () => businessActions.saveBusinessUpdate(venue.id, update, { message: "" },
+      form({ content: "Business-only owner can publish", eventId: event.id, image: photo })));
+    assert.equal((await publish(c, null)).success, undefined);
+    await prisma.business_access.create({ data: { business_id: venue.id, user_id: b.id, inviter_id: owner.id, role: "MANAGER" } });
+    assert.equal((await publish(b, null)).success, undefined);
+    assert.equal((await publish(owner, null)).success, true);
+    await prisma.business_access.updateMany({ where: { user_id: b.id, business_id: venue.id }, data: { accepted_at: new Date() } });
+    const update = await prisma.business_updates.findFirstOrThrow({ where: { business_id: venue.id }, select: { id: true, event_id: true } });
+    assert.equal(update.event_id, event.id);
+    assert.equal((await publish(b, update.id)).success, true);
+    assert.equal(await prisma.business_events.count({ where: { business_id: venue.id } }), 1);
+    assert.equal((await request.run(c, () => businessActions.deleteBusinessUpdate(venue.id, update.id, { message: "" }))).success, undefined);
+    assert.equal((await request.run(owner, () => businessActions.deleteBusinessUpdate(venue.id, update.id, { message: "" }))).success, true);
+  } finally {
+    await prisma.notifications.deleteMany({ where: { OR: [{ user_id: { in: testUsers } }, { actor_id: { in: testUsers } }] } });
+    await prisma.posts.deleteMany({ where: { author_id: { in: testUsers } } });
+    await prisma.users.deleteMany({ where: { id: { in: testUsers } } });
+    if (category) await prisma.activity_categories.delete({ where: { id: category.id } });
+    await prisma.$disconnect();
+  }
+});
 
 const nowMode = load("lib/now-mode.ts");
 const league = { id: "lol", key: "league-of-legends", name: "League of Legends", categories: ["Gaming", "Esports"], aliases: ["LoL"], specific: true };
@@ -156,7 +837,7 @@ test("late night, adverse weather, winter formats and duration settings use dete
 });
 
 test("weather uses deterministic fallback without opted-in context and on provider error", async () => {
-  const mocks = { "@/lib/now-mode": nowMode, fetch: async () => { throw new Error("synthetic outage"); } };
+  const mocks = { "@/lib/now-mode": nowMode, "@/server/ai-usage": {}, fetch: async () => { throw new Error("synthetic outage"); } };
   assert.equal(Object.keys(await load("server/now-context.ts", mocks).nowWeather()).length, 0);
   const fallback = await load("server/now-context.ts", { ...mocks, process: { env: { IRL_NOW_WEATHER: "open-meteo" } } }).nowWeather();
   assert.ok(Object.values(fallback).every((value) => value === null));
@@ -167,12 +848,13 @@ test("optional Gemini uses only the civil hour, deduplicates calls and rejects u
   let prompt;
   let failure = false;
   const mocks = { "@/lib/now-mode": nowMode, process: { env: { IRL_NOW_GEMINI: "true", GEMINI_API_KEY: "synthetic" } },
-    "@google/genai": { GoogleGenAI: class { models = { generateContent: async (request) => {
+    "@/server/ai-usage": { recordAiCache: async () => {}, generateManagedJson: async (_feature, account, text, _config, parse) => {
       calls++;
-      prompt = request.contents;
+      assert.equal(account, null);
+      prompt = text;
       if (failure) throw new Error("synthetic outage");
-      return { text: '{"online":2,"indoors":9,"outdoors":"unknown","venue":"invented"}' };
-    } }; } },
+      return parse('{"online":2,"indoors":9,"outdoors":"unknown","venue":"invented"}');
+    } },
   };
   const { nowFormatPreference } = load("server/now-context.ts", mocks);
   const pair = await Promise.all([nowFormatPreference(), nowFormatPreference()]);
@@ -704,6 +1386,7 @@ test('protected API handlers reject requests before accessing data when the sess
     '@/lib/user-projections': projections,
     '@/server/content-access': load('server/content-access.ts'),
     '@/lib/ai/services/ai-search': { runAiSearch: unexpected },
+    '@/server/ai-usage': { withAiSearchRun: unexpected },
     '@/server/direct-messages': {
       searchDirectMessageUsers: unexpected, markCommunityChatAsRead: unexpected, markDirectThreadAsRead: unexpected,
     },
@@ -799,6 +1482,7 @@ test('community Upcoming count shares the authorized preview filter and includes
   for (const name of ['chat-read-state','direct-messages','message-interaction-schema']) emptyModules[`@/server/${name}`] = {};
   const queries = load('server/queries.ts', {
     ...emptyModules, '@/lib/user-projections': projections, '@/server/content-access': access,
+    '@/server/social-schema': { hasSocialFeed: async () => false },
     '@/server/home-filters': homeFilters, '@/lib/home-feed': homeFeed,
     '@/lib/prisma-generated': { community_visibility: { PUBLIC: 'PUBLIC' } },
     '@/lib/prisma': { prisma: {
@@ -916,12 +1600,11 @@ test('AI search sends public candidates without viewer context or raw post previ
   const query = load('lib/ai/services/ai-search.ts', {
     process: { env: { GEMINI_API_KEY: 'synthetic-provider-key' } },
     'zod': { z: require('zod').z },
-    '@google/genai': {
-      GoogleGenAI: class {
-        models = { generateContent: async input => { prompt = input.contents; return { text: '{"results":[]}' }; } };
-      },
-      Type: { OBJECT: 'OBJECT', ARRAY: 'ARRAY', STRING: 'STRING', NUMBER: 'NUMBER' },
-    },
+    '@google/genai': { Type: { OBJECT: 'OBJECT', ARRAY: 'ARRAY', STRING: 'STRING', NUMBER: 'NUMBER' } },
+    '@/server/ai-usage': { generateManagedJson: async (_feature, _account, input, _config, parse) => {
+      prompt = input;
+      return parse('{"results":[]}');
+    } },
     '@/lib/prisma-generated': { activity_status: { OPEN: 'OPEN' }, community_visibility: { PUBLIC: 'PUBLIC' }, invite_visibility: { PUBLIC: 'PUBLIC' }, profile_visibility: { PUBLIC: 'PUBLIC' } },
     '@/lib/community-categories': {}, '@/lib/user-match': {},
     '@/lib/user-projections': projections, '@/server/content-access': access,
@@ -944,6 +1627,7 @@ test('AI search API returns a generic error when its provider fails', async () =
     'zod': { z: require('zod').z },
     '@/lib/session': { getSessionUserId: async () => viewer },
     '@/lib/ai/services/ai-search': { runAiSearch: async () => { throw new Error('synthetic provider detail'); } },
+    '@/server/ai-usage': { AiUnavailable: class extends Error {}, withAiSearchRun: (_account, _id, work) => work() },
   });
   const response = await POST({ json: async () => ({ query: 'Any upcoming plans?' }) });
   assert.equal(response.status, 500);
@@ -1097,6 +1781,7 @@ test("SSR refresh forwards refreshed cookies to the request and browser without 
   const current = new Map([["synthetic-auth-cookie", "old"]]);
   const cookieOptions = { httpOnly: true, secure: true, sameSite: "lax" };
   const route = load("proxy.ts", {
+    "@/lib/auth/admin-config": { adminAuthConfig: () => null },
     "@/lib/auth/config": { authConfig: () => providerConfig, AUTH_COOKIE: "synthetic-auth-cookie", isAuthCookie: name => name === "synthetic-auth-cookie" },
     "@supabase/ssr": { createServerClient: (_url, _key, { cookies, cookieOptions: options }) => {
       assert.equal(options.httpOnly, true);
@@ -1108,7 +1793,7 @@ test("SSR refresh forwards refreshed cookies to the request and browser without 
     } },
     "next/server": { NextResponse: { next: () => ({ headers: new Map(), cookies: new Map() }) } },
   });
-  const response = await route.proxy({ cookies: {
+  const response = await route.proxy({ nextUrl: new URL(providerConfig.origin + "/home"), cookies: {
     getAll: () => Array.from(current, ([name, value]) => ({ name, value })),
     set: (name, value) => current.set(name, value),
   } });

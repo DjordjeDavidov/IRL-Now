@@ -23,6 +23,7 @@ import { uploadImage } from "@/server/storage";
 
 function refreshPostSurfaces() {
   revalidatePath("/home");
+  revalidatePath("/moments");
   revalidatePath("/profile");
   revalidatePath("/explore");
   revalidatePath("/communities/[slug]", "page");
@@ -203,8 +204,7 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
       }
     }
 
-    await prisma.posts.create({
-      data: {
+    const data = {
         id: postId,
         author_id: currentUser.id,
         community_id: targetCommunity?.id ?? (parsed.data.postType === "community_post" ? parsed.data.communityId : undefined),
@@ -245,8 +245,19 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
                 })),
               }
             : undefined,
-      },
-    });
+    } satisfies import("@prisma/client").Prisma.postsUncheckedCreateInput;
+    if (formData.has("friend_tags") && (parsed.data.postType === "standard_post" || parsed.data.postType === "community_post")) {
+      const [{ readFriendTags, saveFriendTags }, { hasSocialFeed }] = await Promise.all([
+        import("@/server/friend-tags"), import("@/server/social-schema"),
+      ]);
+      const ids = readFriendTags(formData.getAll("friend_tags"));
+      if (!ids || !await hasSocialFeed()) return { message: "Friend tags are unavailable." };
+      await prisma.$transaction(async (tx) => {
+        await tx.posts.create({ data });
+        await saveFriendTags(tx, currentUser.id, postId, ids);
+      });
+      revalidatePath("/activity");
+    } else await prisma.posts.create({ data });
 
     if (activityId) await revalidatePlanSurfaces(activityId);
     else refreshPostSurfaces();
@@ -271,7 +282,7 @@ export async function createPostAction(_: FormState, formData: FormData): Promis
 
 export async function publishContentAction(state: FormState, form: FormData): Promise<FormState> {
   const type = readCreateType(form.get("composerType"));
-  if (type === "plan") return { message: "Choose a supported content type." };
+  if (type === "plan" || type === "moment") return { message: "Choose a supported content type." };
   form.set("postType", type === "post" ? "standard_post" : `${type}_post`);
   for (const field of ["startsAt", "pollEndsAt", "maxParticipants"]) form.delete(field);
   const result = await createPostAction(state, form);
@@ -376,31 +387,39 @@ export async function createCommentAction(
     };
   }
 
-  const post = await prisma.posts.findFirst({
-    where: visiblePostWhere(currentUser.id, { id: parsed.data.postId }),
-    select: { id: true },
-  });
-
-  if (!post) {
-    return {
-      status: "error",
-      message: "That post is no longer available.",
-    };
+  const parent = String(formData.get("parentId") ?? "");
+  const { hasSocialFeed } = await import("@/server/social-schema");
+  const social = await hasSocialFeed();
+  if (parent && (!social || !activityIdPattern.test(parent))) return { status: "error", message: "That comment is unavailable." };
+  try {
+    const saved = await prisma.$transaction(async (tx) => {
+      const { visibleProfileWhere } = await import("@/server/content-access");
+      await tx.$queryRaw`SELECT id FROM public.posts WHERE id = ${parsed.data.postId}::uuid FOR UPDATE`;
+      const post = await tx.posts.findFirst({ where: visiblePostWhere(currentUser.id, { id: parsed.data.postId }),
+        select: { id: true, author_id: true } });
+      if (!post) return false;
+      const target = parent ? await tx.post_comments.findFirst({ where: { id: parent, post_id: post.id,
+        reply_link: { is: null }, users: { is: visibleProfileWhere(currentUser.id) },
+      }, select: { user_id: true } }) : null;
+      if (parent && !target) return false;
+      await tx.post_comments.create({ data: { post_id: post.id, user_id: currentUser.id, content: parsed.data.content,
+        ...(parent && { reply_link: { create: { parent_id: parent } } }),
+      } });
+      if (social) for (const user_id of new Set([post.author_id, target?.user_id ?? post.author_id])) {
+        if (user_id === currentUser.id || !await tx.posts.findFirst({ where: visiblePostWhere(user_id, { id: post.id }), select: { id: true } })) continue;
+        const prior = await tx.notifications.count({ where: { user_id, actor_id: currentUser.id, type: "POST_COMMENTED", related_post_id: post.id, read: false } });
+        if (!prior) await tx.notifications.create({ data: { user_id, actor_id: currentUser.id, type: "POST_COMMENTED", related_post_id: post.id,
+          title: parent ? "A new reply" : "A new comment on your post" } });
+      }
+      return true;
+    });
+    if (!saved) return { status: "error", message: "That post or comment is unavailable." };
+  } catch {
+    return { status: "error", message: "Could not add your comment. Try again." };
   }
 
-  await prisma.posts.update({
-    where: { id: parsed.data.postId },
-    data: {
-      post_comments: {
-        create: {
-          user_id: currentUser.id,
-          content: parsed.data.content,
-        },
-      },
-    },
-  });
-
   refreshPostSurfaces();
+  revalidatePath("/activity");
 
   return {
     status: "success",
@@ -532,9 +551,18 @@ export async function deleteOwnPostAction(
 
   if (!post) return { status: "error", message: "This post is unavailable." };
 
-  await prisma.posts.delete({
-    where: { id: post.id },
+  const image = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM public.posts WHERE id = ${post.id}::uuid FOR UPDATE`;
+    const stored = await tx.posts.findFirst({ where: { id: post.id, author_id: currentUser.id }, select: { image_path: true } });
+    if (!stored) return null;
+    await tx.notifications.deleteMany({ where: { related_post_id: post.id } });
+    await tx.posts.delete({ where: { id: post.id } });
+    return stored.image_path;
   });
+  if (post.post_type === "MOMENT_POST") {
+    if (image) await (await import("@/server/social-media")).removeSocialPhoto("moments", post.id, image);
+    await invalidateDiscoverMap();
+  }
 
   refreshPostSurfaces();
 
@@ -557,7 +585,7 @@ export async function updateActivityPostAction(
   const startsAt = startsAtValue ? new Date(startsAtValue) : null;
   const post = await getOwnedPost(postId, currentUser.id);
 
-  if (!post?.activity_id || post.activities?.creator_id !== currentUser.id) {
+  if (!post?.activity_id || (post.post_type !== "ACTIVITY_POST" && post.post_type !== "INVITE_POST") || post.activities?.creator_id !== currentUser.id) {
     return {
       status: "error",
       message: "Only invite and activity posts can be edited here.",

@@ -29,6 +29,7 @@ export default async function SettingsPage() {
           <p className={styles.meta}>{currentUser.email}</p>
         </section>
         <PasswordChangeForm action={changePasswordAction} />
+        <Link className={styles.textLink} href="/membership">Membership</Link>
         <Link href="/onboarding?personal=1" className={styles.textLink}>Create a personal profile</Link>
       </div>
     </BusinessManagementShell>;
@@ -53,6 +54,7 @@ export default async function SettingsPage() {
             />
             <aside className="space-y-4 lg:sticky lg:top-6">
               <div className="surface-card p-4"><ThemeSelect /></div>
+              <Link className="surface-card block p-4" href="/membership">Membership and personalization</Link>
               <PasswordChangeForm action={changePasswordAction} />
             </aside>
           </div>

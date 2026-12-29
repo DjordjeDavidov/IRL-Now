@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { discoverDayWindow, groupMapVenues, type DiscoverCity, type DiscoverTime, type MapVenue, type Viewport } from "@/lib/discover";
+import { discoverDayWindow, groupMapVenues, mapItemExpiry, type DiscoverCity, type DiscoverTime, type MapVenue, type Viewport } from "@/lib/discover";
 import {
   mapBoundsParam, mapCachedPlans, mapCoverage, mapRevisionCookie, type MapArea, type MapAreaEntry, type MapPlanResponse,
 } from "@/lib/discover-map-cache";
@@ -167,12 +167,12 @@ export function useMapPlans({ viewerId, city, viewport, enabled, query, time, tt
       const coverage = mapCoverage(city.bounds, bounds, bucket.entries, now, ttl);
       const windowEnd = discoverDayWindow(new Date(now), city.zone, time).end.getTime();
       const plans = bucket.denied ? [] : mapCachedPlans(bucket.entries.values(), now, ttl)
-        .filter((plan) => Date.parse(plan.startsAt) < windowEnd);
+        .filter((plan) => plan.type === "moment" || Date.parse(plan.startsAt) < windowEnd);
       const venues = plans.length ? groupMapVenues(plans) : emptyVenues;
       const state = {
         venues, ready: coverage.covered, limited: coverage.limited,
         unavailable: bucket.entries.get("city")?.data.unavailable === true,
-        error: bucket.retryAt > now ? "Couldn’t refresh plans in this area." : null, denied: bucket.denied,
+        error: bucket.retryAt > now ? "Couldn’t refresh this map area." : null, denied: bucket.denied,
       };
       publish(state);
       if (bucket.denied) return;
@@ -182,7 +182,7 @@ export function useMapPlans({ viewerId, city, viewport, enabled, query, time, tt
       for (const entry of bucket.entries.values()) {
         deadlines.push(entry.fetchedAt + ttl, entry.fetchedAt + ttl - refreshLead);
       }
-      for (const plan of plans) deadlines.push(Date.parse(plan.startsAt));
+      for (const plan of plans) deadlines.push(mapItemExpiry(plan));
       const next = Math.min(...deadlines.filter((deadline) => deadline > now));
       timer = window.setTimeout(update, Math.max(25, next - now));
 

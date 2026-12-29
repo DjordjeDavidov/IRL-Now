@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Building2, CalendarDays, MapPin, Users } from "lucide-react";
 import { businessEventHref } from "@/lib/business";
 import { MatchBadge } from "@/components/match-badge";
+import { MeasuredLink, OrganicMeasurement } from "@/components/monetization/measurement";
 import { PlanCover } from "@/components/plans/plan-media";
 import { formatDiscoverDate, type DiscoverCommunity, type DiscoverPerson, type DiscoverPlan } from "@/lib/discover";
 import styles from "./discover.module.css";
@@ -11,8 +12,9 @@ export function planDiscoverLink(plan: DiscoverPlan, back: string) {
     : `/activity/${plan.id}?discover=${encodeURIComponent(back)}`;
 }
 
-export function DiscoverPlanCard({ plan, zone, back }: { plan: DiscoverPlan; zone: string; back: string }) {
-  return <Link href={planDiscoverLink(plan, back)} className={styles.card} prefetch={false}>
+export function DiscoverPlanCard({ plan, zone, back, ticket }: { plan: DiscoverPlan; zone: string; back: string; ticket?: string }) {
+  const href = planDiscoverLink(plan, back);
+  const content = <>
     <PlanCover category={plan.categorySlug} url={plan.image} className={styles.cardCover} />
     <div className={styles.cardText}>
       <p className={styles.context}>{plan.category}</p>
@@ -25,7 +27,10 @@ export function DiscoverPlanCard({ plan, zone, back }: { plan: DiscoverPlan; zon
       </p>}
     </div>
     <span className={styles.cardArrow}><ArrowRight aria-hidden="true" /></span>
-  </Link>;
+  </>;
+  return ticket ? <OrganicMeasurement ticket={ticket} kind="impression">
+    <MeasuredLink href={href} ticket={ticket} kind="details" className={styles.card}>{content}</MeasuredLink>
+  </OrganicMeasurement> : <Link href={href} className={styles.card} prefetch={false}>{content}</Link>;
 }
 
 export function DiscoverPersonCard({ person }: { person: DiscoverPerson }) {

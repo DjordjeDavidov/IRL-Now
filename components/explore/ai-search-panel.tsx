@@ -199,7 +199,7 @@ export function AiSearchPanel() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ query: trimmedQuery }),
+        body: JSON.stringify({ query: trimmedQuery, requestId: crypto.randomUUID() }),
       });
       const data = (await response.json()) as { results?: AiSearchResult[]; error?: string };
 
@@ -222,7 +222,7 @@ export function AiSearchPanel() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-300">AI Search</p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Ask SyncUp to discover people, communities, and plans</h2>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Ask IRL Now to discover people, communities and plans</h2>
           </div>
           <div className="rounded-2xl border border-white/8 bg-white/[0.03] px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">AI ranked</p>

@@ -453,7 +453,8 @@ export function PostCard({
           <details className={homeStyles.postMenu}>
             <summary className={homeStyles.iconButton} title="Post options" aria-label="Post options"><Ellipsis aria-hidden="true" /></summary>
             <div className={homeStyles.menuContent}>
-              <Link href={`/posts/${post.id}`}>Open post</Link>
+              <Link href={`/posts/${post.id}`}>{post.type === "moment_post" ? "Open Moment" : "Open post"}</Link>
+              {post.type === "moment_post" && post.isOwner && <Link href={`/posts/${post.id}/edit`}>Edit Moment</Link>}
               <form action={saveAction}>
                 <input type="hidden" name="postId" value={post.id} />
                 <button type="submit"><Bookmark aria-hidden="true" />{post.savedByCurrentUser ? "Remove from saved" : "Save post"}</button>
@@ -469,11 +470,13 @@ export function PostCard({
             {post.type === "alert_post" ? formatPlanDate(post.contentDate) : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: planTimeZone }).format(post.contentDate)}
           </time>
         </p>}
-        {post.content && <p className={homeStyles.postBody}>{post.content}</p>}
+        {post.type === "moment_post" && <Link className={homeStyles.contextLink} href={`/posts/${post.id}`}>Moment</Link>}
+        {post.content && post.type !== "moment_post" && <p className={homeStyles.postBody}>{post.content}</p>}
         {post.imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img className={homeStyles.postImage} src={post.imageUrl} alt="Post attachment" loading="lazy" />
         )}
+        {post.content && post.type === "moment_post" && <p className={homeStyles.postBody}>{post.content}</p>}
         {post.type === "poll_post" && (
           <div className={homeStyles.legacyTool}>
             <h2 className={homeStyles.postTitle}>{post.poll.question}</h2>
@@ -494,7 +497,7 @@ export function PostCard({
           <button aria-label={`${liked ? "Unlike" : "Like"} post, ${likesCount} likes`} aria-pressed={liked} className={homeStyles.iconButton} onClick={handleLike} type="button">
             <Heart aria-hidden="true" /> {likesCount}
           </button>
-          <PostCommentsModal action={commentAction} comments={post.comments} commentsCount={post.commentsCount} compactClassName={homeStyles.iconButton} postId={post.id} />
+          <PostCommentsModal action={commentAction} comments={post.comments} commentsCount={post.commentsCount} compactClassName={homeStyles.iconButton} postId={post.id} threaded={post.threaded} />
           <button className={homeStyles.iconButton} aria-label="Share post" title="Share post" type="button" onClick={sharePost}><Share aria-hidden="true" /></button>
           {feedback && <span className={homeStyles.feedback} role="status">{feedback}</span>}
         </div>
@@ -579,10 +582,11 @@ export function PostCard({
           comments={post.comments}
           commentsCount={post.commentsCount}
           postId={post.id}
+          threaded={post.threaded}
         />
         <button
           className="flex items-center justify-center gap-2 rounded-2xl border border-white/6 bg-white/[0.03] px-4 py-3 text-sm font-medium text-slate-400 transition-all duration-200 hover:border-indigo-400/20 hover:bg-indigo-400/8 hover:text-indigo-200"
-          type="button"
+          type="button" onClick={sharePost}
         >
           <Share className="h-4 w-4" />
           <span>Share</span>

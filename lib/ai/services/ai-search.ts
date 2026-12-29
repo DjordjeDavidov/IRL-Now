@@ -1,5 +1,6 @@
 import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { generateManagedJson } from "@/server/ai-usage";
 import { z } from "zod";
 import { activity_status, community_visibility, invite_visibility, profile_visibility } from "@/lib/prisma-generated";
 import { getCommunityCategoryLabel } from "@/lib/community-categories";
@@ -9,7 +10,6 @@ import { calculateUserMatchScore, type MatchableUser } from "@/lib/user-match";
 
 const MAX_AI_RESULTS = 18;
 const MAX_CANDIDATES_PER_TYPE = 32;
-const GEMINI_MODEL = "gemini-2.5-flash";
 
 const aiRankedResultSchema = z.object({
   type: z.enum(["user", "community", "activity"]),
@@ -142,16 +142,6 @@ function formatDate(value: Date) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(value);
-}
-
-function getGeminiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  if (!apiKey) {
-    throw new Error("Gemini API key is not configured.");
-  }
-
-  return new GoogleGenAI({ apiKey });
 }
 
 export async function runAiSearch(userId: string, query: string): Promise<AiSearchResponse> {
@@ -328,7 +318,6 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     participantCount: activity._count.activity_participants,
   }));
 
-  const ai = getGeminiClient();
   const prompt = [
     "You are SyncUp's AI Search and Discovery ranking engine.",
     "Rank public discovery candidates for the authenticated user's natural language request.",
@@ -346,43 +335,33 @@ export async function runAiSearch(userId: string, query: string): Promise<AiSear
     })}`,
   ].join("\n");
 
-  const response = await ai.models.generateContent({
-    model: GEMINI_MODEL,
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          results: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                type: { type: Type.STRING, enum: ["user", "community", "activity"] },
-                id: { type: Type.STRING },
-                score: { type: Type.NUMBER },
-                reason: { type: Type.STRING },
-              },
-              required: ["type", "id", "score", "reason"],
+  const parsed = await generateManagedJson("search", userId, prompt, {
+    maxOutputTokens: 4096,
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        results: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              type: { type: Type.STRING, enum: ["user", "community", "activity"] },
+              id: { type: Type.STRING },
+              score: { type: Type.NUMBER },
+              reason: { type: Type.STRING },
             },
+            required: ["type", "id", "score", "reason"],
           },
         },
-        required: ["results"],
       },
+      required: ["results"],
     },
-  });
-
-  const parsed = aiSearchSchema.safeParse(JSON.parse(response.text ?? "{\"results\":[]}"));
-
-  if (!parsed.success) {
-    throw new Error("Gemini returned an invalid AI Search response.");
-  }
+  }, (text) => aiSearchSchema.parse(JSON.parse(text)));
 
   const usersById = new Map(visibleUsers.map((user) => [user.id, user]));
   const communitiesById = new Map(communities.map((community) => [community.id, community]));
   const activitiesById = new Map(activities.map((activity) => [activity.id, activity]));
-  const ranked = parsed.data.results
+  const ranked = parsed.results
     .filter((result, index, results) => results.findIndex((item) => item.type === result.type && item.id === result.id) === index)
     .sort((left, right) => right.score - left.score)
     .slice(0, MAX_AI_RESULTS);

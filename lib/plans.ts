@@ -57,7 +57,8 @@ export function planCapacityLabel(capacity: number | null, count: number) {
   return capacity === null ? String(count) : `${count}/${capacity}`;
 }
 
-export function planVisibilityLabel(audience: "PUBLIC" | "FOLLOWERS_FRIENDS", community?: { name: string; visibility: "PUBLIC" | "PRIVATE" } | null) {
+export function planVisibilityLabel(audience: "PUBLIC" | "FOLLOWERS_FRIENDS" | "PRIVATE", community?: { name: string; visibility: "PUBLIC" | "PRIVATE" } | null) {
+  if (audience === "PRIVATE") return "Only me";
   if (community?.visibility === "PRIVATE") return `Members of ${community.name}`;
   return audience === "FOLLOWERS_FRIENDS" ? "Followers & friends" : "Public";
 }

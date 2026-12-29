@@ -70,6 +70,7 @@
 .mapLegend label { display: flex; align-items: center; gap: .3rem; color: var(--irl-ink); }
 .heatScale { display: inline-flex; align-items: center; gap: .35rem; }
 .heatScale i { display: inline-block; width: 3rem; height: .55rem; border-radius: 1rem; background: linear-gradient(90deg, #8971ec, #ffc268); }
+.heatScale[data-moments="true"] i { background: linear-gradient(90deg, #14a0a3, #f1e27c); }
 .hoverPreview { top: .65rem; pointer-events: none; }
 .mapPanel { min-width: 0; color: var(--irl-ink); background: var(--irl-surface); border: 1px solid var(--irl-border); border-radius: var(--irl-radius-card); padding: .9rem; max-height: clamp(24rem, 62vh, 43rem); overflow: auto; }
 .panelIcon { color: var(--irl-primary); margin: .35rem 0 .6rem; }
@@ -86,6 +87,19 @@
 .venueMarker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .69rem; }
 .clusterMarker { display: grid; place-items: center; min-width: 44px; background: var(--irl-primary-subtle); color: var(--irl-primary); }
 .venueMarker b { flex-shrink: 0; font-size: .75rem; }
+.momentMarker { position: relative; width: 44px; height: 44px; padding: 0; justify-content: center; }
+.momentMarker img { width: 38px; height: 38px; flex-basis: 38px; }
+.momentMarker b, .momentMarker span:not(:empty) {
+  position: absolute; right: -.15rem; bottom: -.2rem; min-width: 1rem; min-height: 1rem; border-radius: 50%; text-align: center;
+  background: var(--irl-primary); color: var(--irl-on-primary); border: 1px solid var(--irl-surface);
+}
+.momentMarker span:not(:empty) { bottom: auto; top: -.22rem; }
+@media (max-width: 639px) {
+  .mapPanel[data-moment-detail="true"] {
+    position: fixed; z-index: 24; inset: auto 0 calc(4rem + env(safe-area-inset-bottom));
+    max-height: 42dvh; border-radius: 1.05rem 1.05rem 0 0; box-shadow: 0 -4px 22px #0003; overscroll-behavior: contain;
+  }
+}
 .mapResults { margin-top: .75rem; font-size: .86rem; }
 .mapResults summary { width: fit-content; padding: .55rem .2rem; min-height: 44px; cursor: pointer; color: var(--irl-primary); }
 .picker { display: grid; gap: .45rem; }

@@ -6,6 +6,7 @@ import {
   type DiscoverFilters, type DiscoverPerson, type DiscoverPlan, type DiscoverBusinessEvent, type DiscoverCommunity, type Viewport,
 } from "@/lib/discover";
 import { getCommunityCategoryLabel } from "@/lib/community-categories";
+import { handleRank, peopleSearchTerm } from "@/lib/people-search";
 import { planState } from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
 import { calculateUserMatchScore } from "@/lib/user-match";
@@ -134,22 +135,28 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
   const { tab, page, q } = filters;
   const now = new Date();
   const limit = tab === "all" ? 4 : page * 12;
+  const personTerm = peopleSearchTerm(q);
+  const canFindPeople = tab === "all" || tab === "people";
+  const visiblePerson = { ...availableUserWhere(viewerId), id: { not: viewerId },
+    profiles: { is: { profile_visibility: "PUBLIC" as const, ...cityCondition(filters.city) } } };
   const search = contains(q);
   const catalog = await hasNowMode() ? await interestCatalog() : undefined;
   const weightById = catalog && new Map(catalog.map((item) => [item.id, item]));
+  const affinity = !q && (tab === "all" || tab === "events")
+    ? await import("@/server/personalization").then(({ learnedInterests }) => learnedInterests(viewerId, "organic", now)).catch(() => []) : [];
+  const affinityBonus = (slug?: string) => Math.min(6, affinity.find((item) => item.slug === slug)?.score ?? 0);
   const interestIds = q && catalog ? findCatalogMatches(catalog, q).map((item) => item.id) : [];
 
-  const [viewer, people, plans, communities, events] = await Promise.all([
+  const [viewer, matchedPeople, exactPerson, plans, communities, events] = await Promise.all([
     prisma.users.findUnique({ where: { id: viewerId }, select: { ...matchSelect(viewerId),
       follows_follows_follower_idTousers: { select: { following_id: true } },
       follows_follows_following_idTousers: { select: { follower_id: true } },
     } }),
-    tab === "all" || tab === "people" ? prisma.users.findMany({
+    canFindPeople ? prisma.users.findMany({
       where: {
-        ...availableUserWhere(viewerId),
-        id: { not: viewerId },
-        profiles: { is: { profile_visibility: "PUBLIC", ...cityCondition(filters.city) } },
-        ...(q && { OR: [
+        ...visiblePerson,
+        ...(personTerm.handle && { username: { startsWith: personTerm.literal, mode: "insensitive" as const } }),
+        ...(q && !personTerm.handle && { OR: [
           { username: search }, { profiles: { is: { OR: [{ full_name: search }, { bio: search }, { city: search }] } } },
           { user_interests: { some: { interests: { is: { name: search } } } } },
           ...(interestIds.length ? [{ user_interests: { some: { interest_id: { in: interestIds } } } }] : []),
@@ -157,12 +164,14 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
       },
       select: matchSelect(viewerId), take: 96, orderBy: [{ created_at: "desc" }, { id: "asc" }],
     }) : [],
-    tab === "all" || tab === "events" ? prisma.activities.findMany({
+    canFindPeople && personTerm.name ? prisma.users.findFirst({ where: { ...visiblePerson,
+      username: { equals: personTerm.name, mode: "insensitive" } }, select: matchSelect(viewerId), orderBy: { username: "asc" } }) : null,
+    !personTerm.handle && (tab === "all" || tab === "events") ? prisma.activities.findMany({
       where: discoverPlanWhere(viewerId, filters, now, false, interestIds),
       select: { ...planSelect(viewerId), country: true, category_id: true },
       orderBy: [{ start_time: "asc" }, { id: "asc" }], take: 96,
     }) : [],
-    tab === "all" || tab === "communities" ? prisma.communities.findMany({
+    !personTerm.handle && (tab === "all" || tab === "communities") ? prisma.communities.findMany({
       where: {
         ...publicCommunityWhere(viewerId),
         ...cityCondition(filters.city),
@@ -177,9 +186,10 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
       },
       orderBy: [{ created_at: "desc" }, { id: "asc" }], take: 96,
     }) : [],
-    tab === "all" || tab === "events" ? discoverBusinessEvents(viewerId, filters, now, 96) : [],
+    !personTerm.handle && (tab === "all" || tab === "events") ? discoverBusinessEvents(viewerId, filters, now, 96) : [],
   ]);
 
+  const people = exactPerson ? [exactPerson, ...matchedPeople.filter(({ id }) => id !== exactPerson.id)] : matchedPeople;
   const interests = new Set(viewer?.user_interests.map(({ interest_id }) => interest_id));
   const vibes = new Set(viewer?.user_vibe_tags.map(({ vibe_tag_id }) => vibe_tag_id));
   const categories = new Set(viewer?.user_activity_preferences.map(({ category_id }) => category_id));
@@ -196,19 +206,19 @@ export async function getDiscoverList(viewerId: string, filters: DiscoverFilters
     match: calculateUserMatchScore(matchViewer, toMatchableUser(person), weightById).percentage,
     connection: states.get(person.id),
     interests: person.user_interests.filter(({ interest_id }) => interests.has(interest_id)).map(({ interests }) => interests.name).slice(0, 4),
-  })) : []).sort((a, b) => b.match - a.match);
+  })) : []).sort((a, b) => handleRank(b.username, personTerm.name) - handleRank(a.username, personTerm.name) || b.match - a.match);
 
   const dayMs = 86_400_000;
   const planScore = (plan: (typeof plans)[number]) => plan._count.activity_participants * 3
     + Math.max(0, 20 - Math.floor((plan.start_time.getTime() - now.getTime()) / dayMs))
-    + (plan.category_id && categories.has(plan.category_id) ? 8 : 0) + locality(plan, 10, 2);
+    + (plan.category_id && categories.has(plan.category_id) ? 8 : 0) + locality(plan, 10, 2) + affinityBonus(plan.activity_categories?.slug);
   const titleScore = (title: string) => q && title.toLowerCase().includes(q.toLowerCase()) ? 40 : 0;
   const planCards = [
     ...plans.map((row) => ({ card: planCard(row, viewerId, now), score: planScore(row) + titleScore(row.title) })),
     ...events.map((row) => ({
       card: businessEventCard(row),
       score: titleScore(row.title) + Math.max(0, 20 - Math.floor((row.start_time.getTime() - now.getTime()) / dayMs))
-        + (categories.has(row.category_id) ? 8 : 0) + locality(row.business, 10, 2),
+        + (categories.has(row.category_id) ? 8 : 0) + locality(row.business, 10, 2) + affinityBonus(row.category.slug),
     })),
   ].sort((a, b) => b.score - a.score).map(({ card }) => card);
 

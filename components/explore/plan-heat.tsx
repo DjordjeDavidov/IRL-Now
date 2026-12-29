@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import type { HeatmapLayerSpecification, Map as LibreMap } from "maplibre-gl";
 import { mapLayerIds } from "@/lib/basemap";
-import { publicPlanHeatFeatures, type MapVenue } from "@/lib/discover";
+import { publicMomentHeatFeatures, publicPlanHeatFeatures, type MapVenue } from "@/lib/discover";
 import { useMapGeoJson } from "./use-map-geojson";
 
 const heatLayer: HeatmapLayerSpecification = {
@@ -21,5 +21,18 @@ const heatLayer: HeatmapLayerSpecification = {
 export function PlanHeat({ map, venues, enabled }: { map: LibreMap | null; venues: MapVenue[]; enabled: boolean }) {
   const features = useMemo(() => publicPlanHeatFeatures(venues), [venues]);
   useMapGeoJson(map, heatLayer, features, false, enabled);
+  return null;
+}
+
+const momentsLayer: HeatmapLayerSpecification = {
+  ...heatLayer,
+  id: mapLayerIds.momentsHeat, source: mapLayerIds.momentsHeat,
+  paint: { ...heatLayer.paint, "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
+    0, "rgba(20,160,163,0)", .2, "rgba(20,160,163,.58)", .6, "#47c89f", 1, "#f1e27c"] },
+};
+
+export function MomentsHeat({ map, venues, enabled }: { map: LibreMap | null; venues: MapVenue[]; enabled: boolean }) {
+  const features = useMemo(() => publicMomentHeatFeatures(venues), [venues]);
+  useMapGeoJson(map, momentsLayer, features, false, enabled);
   return null;
 }

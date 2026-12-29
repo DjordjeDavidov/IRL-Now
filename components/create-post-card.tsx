@@ -6,6 +6,8 @@ import { CalendarDays, Link2, MapPin, Plus, Trash2 } from "lucide-react";
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { HomeAvatar } from "@/components/home/home-media";
 import { PhotoField } from "@/components/create/photo-field";
+import { FriendTagPicker, type TagPerson } from "@/components/moments/friend-tag-picker";
+import { Users } from "lucide-react";
 import type { DraftStatus } from "@/components/create/draft-guard";
 import type { CreateCommunity, CreateType, LinkablePlan } from "@/lib/create-content";
 import type { FormState } from "@/lib/validation";
@@ -13,13 +15,14 @@ import planStyles from "@/components/plans/plans.module.css";
 import styles from "@/components/create/create.module.css";
 
 type Props = {
-  type: Exclude<CreateType, "plan">;
+  type: Exclude<CreateType, "plan" | "moment">;
   action: (state: FormState, form: FormData) => Promise<FormState>;
   author: { name: string; avatarUrl: string | null; profilePrivate: boolean };
   community: CreateCommunity | null;
   plans: LinkablePlan[];
   onStatusChange: (status: DraftStatus) => void;
   privatePhotos: boolean;
+  tagging?: boolean;
 };
 
 function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
@@ -41,7 +44,8 @@ function OptionalRow({ icon, label, value, children, error }: {
   </details>;
 }
 
-export function CreatePostCard({ type, action, author, community, plans, onStatusChange, privatePhotos }: Props) {
+export function CreatePostCard({ type, action, author, community, plans, onStatusChange, privatePhotos, tagging }: Props) {
+  const [tags, setTags] = useState<TagPerson[]>([]);
   const [audience, setAudience] = useState<"public" | "followers_friends">("public");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -58,7 +62,7 @@ export function CreatePostCard({ type, action, author, community, plans, onStatu
   const [attempted, setAttempted] = useState<string | null>(null);
   const draftVersion = JSON.stringify([audience, title, content, location, time, activityId, options, photo?.url]);
   const restricted = audience === "followers_friends" || community?.visibility === "PRIVATE" || author.profilePrivate;
-  const dirty = Boolean(title || content || location || time || activityId || photo || changedOptions || audience !== "public");
+  const dirty = Boolean(title || content || location || time || activityId || photo || changedOptions || tags.length || audience !== "public");
   const usablePlans = plans.filter((plan) => audience !== "public" || plan.invite_visibility === "PUBLIC");
 
   const [state, submit, pending] = useActionState(async (previous: FormState) => {
@@ -83,6 +87,7 @@ export function CreatePostCard({ type, action, author, community, plans, onStatu
       form.set("contentTime", time);
     }
     if (photo) form.set("image", photo.file);
+    if (type === "post" && tagging) for (const { id } of tags) form.append("friend_tags", id);
     try {
       return await action(previous, form);
     } finally {
@@ -163,6 +168,9 @@ export function CreatePostCard({ type, action, author, community, plans, onStatu
             value={time} onChange={(event) => setTime(event.target.value)} />
           {type !== "post" && <p className={planStyles.muted}>Belgrade time</p>}
         </OptionalRow>
+        {type === "post" && tagging && <OptionalRow icon={<Users aria-hidden />} label="Tag friends" value={tags.length ? String(tags.length) : undefined}>
+          <FriendTagPicker people={tags} onChange={setTags} />
+        </OptionalRow>}
         {type === "post" && usablePlans.length > 0 && <OptionalRow icon={<Link2 aria-hidden="true" />} label="Link a plan"
           value={usablePlans.find(({ id }) => id === activityId)?.title} error={error("activityId")}>
           <select aria-label="Link a plan" value={activityId} onChange={(event) => setActivityId(event.target.value)}>

@@ -182,6 +182,30 @@ Home inherits the Electric Iris neutral surfaces, Inter, and the existing wordma
 - Smart groups use the shared conversation timeline and composer. Group context contains the start, location at area level or online, current roster, pinned decision and the joining member's private catch-up. Ordinary Plan Chat stays writable through scheduled start with explicit host end and cancellation controls available from Manage plan.
 - The written Sprint 7 brief and existing Electric Iris system guided this implementation. The local design folder had no clearly identified Sprint 7 boards. Viewport, theme and screenshot review remain open.
 
+## Sprint 8 Moments and social feed
+
+Visual sources are the existing Design Logbook v1.6 and the local boards *Create a public karting moment* and *irlnow moments: karting and city discovery*. Moment creation reuses the Unified Create selector, authenticated navigation, Electric Iris tokens, Inter, and the existing photo crop, replace and remove controls. Caption, venue and audience follow the photo. Experience date, eligible plan and friend tags sit under More options. Public map sharing begins unchecked and requires a public audience and confirmed public venue.
+
+Home, Profile and Communities use the shared photo-first post card. The Nearby and Connections views at /moments reuse this card and the post detail interaction model. Keep the experience date distinct from publication time. A past plan link conveys plan context without asserting attendance.
+
+Discover adds Moments beside Plans and Business Events. Round photo markers and grouped venues reuse the existing map, map controls and token-based surface styles. Venue selection opens the desktop details panel or mobile bottom sheet. View place opens the confirmed venue in the existing directions flow. Moments heat represents recent eligible public venue shares. Plans heat represents upcoming public plans. The legends explain both measures and distinguish them from live presence.
+
+Organic updates use the business name and eligible venue or event context. The business dashboard provides the publishing form and manages existing updates. Public profiles and Home reuse the business update card. Interactive screenshot, keyboard and viewport/theme review remain open.
+
+## Sprint 9 membership and business management
+
+Membership reuses the authenticated application shell and Electric Iris controls. Free and Premium sit side by side where space allows and stack on narrow screens. The current entitlement, expiration and remaining AI allowance appear before sandbox pricing. The welcome message uses an accessible dismissible dialog tied to the stored gift and dismissal.
+
+Keep learned interest suggestions separate from public profile interests. Organic personalization, promotion personalization, regional travel discovery and analytics have separate account controls. Destination events appear in a separate Discover List section, with their own geographic scope and the current date and category constraints. The map stays in its existing viewport.
+
+Business Insights and Promotions sit inside Business Management. Reports present period-specific aggregates and a daily impression chart with accessible labels. Campaign drafts show owned content, date and budget terms and a labeled preview. A complete sponsored card uses an explicit Sponsored label, arrives only after an organic feed run, and exposes Hide and Report. The same surface and status tokens adapt to Light, Dark and System.
+
+Browser visual and assistive-technology acceptance remain open. Sprint 10 supplies the separate operational and admin screens.
+
+## Sprint 10.1 staff portal
+
+The staff portal has a desktop-first sidebar that collapses to a compact navigation row on smaller screens. It reuses Inter, Electric Iris controls and the global Light, Dark and System preference. Authentication uses a focused screen without the sidebar. Staff management shows the role, status and invitation expiry together. Authentication and audit states use text as well as color. Theme and visual acceptance are tracked in Progress.
+
 ## Legacy authenticated implementation
 
 `app/globals.css` currently defines a legacy dark palette: primary `#4f46e5`, accent `#22c55e`, background `#0b1020`, surface `#12182b`, card `#172036`, border `#26314f`, primary text `#f8fafc`, secondary text `#94a3b8`, danger `#ef4444`. It also uses glass panels, glows, gradients and particles that differ from the approved direction.

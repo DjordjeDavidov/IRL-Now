@@ -2,9 +2,17 @@
 
 Dates use Europe/Belgrade. Preserve previous entries; append corrections or superseding decisions rather than erasing history.
 
-## Current handoff - 2026-12-27
+## Current handoff - 2026-12-29
 
-- **Sprint 7 is in development review.** The migration is applied to the verified hosted development database. The Home toolbar opens availability and Discover has no duplicate entry. The public Vercel alias still returns 404 for `/now`. Browser visuals and unattended reconciliation remain open. Sprint 8 — Moments & Social Feed follows acceptance.
+- **Temporary development Owner provisioned.** `admin@example.test` is for development testing only and must be replaced before production. TOTP enrollment is still required.
+
+- **Sprint 10.1 is implemented locally and in development review.** The single migration was applied after a verified backup. The 111-test suite and production build pass. A real Owner has yet to complete first sign-in.
+
+- **Sprint 9 iterations 9.1–9.4 are implemented locally and in development review.** Verified development has the additive migration. All 106 regressions, the production build and authenticated loopback HTTP checks passed. Commercial activation remains off. The next phase is Sprint 10 — Administration & Platform Operations.
+
+- **Sprint 8 iterations 8.1–8.5 are in development review.** The additive migration and private post media bucket are active on the authorized hosted development project. All 102 regressions and authenticated HTTP smoke checks passed. Browser screenshots and cross-viewport/theme acceptance remain open.
+
+- **Sprint 7 is in development review.** The migration is applied to the verified hosted development database. The Home toolbar opens availability and Discover has no duplicate entry. The public Vercel alias still returns 404 for `/now`. Browser visuals and unattended reconciliation remain open. Sprint 8 now has a separate development review above.
 - **Sprint 6 iterations 6.1–6.5 are in development review.** The authorized hosted development project has the plan-chat and notification migrations and private chat Storage. Authenticated plan chat, both connection notifications and private attachments passed rollout validation. Visual browser acceptance remains open.
 - **Sprint 6 Business Account Review is implemented locally and in review.** Development testing covered onboarding and editing media, the team picker, the recipient Notification Center and the business dashboard. Browser and deployed review are open. The broader Communication & Notifications work retains its existing scope.
 - **IRL-103 development migration is applied.** The owner authorized the configured development/testing project. A verified pre-migration backup is retained locally. Supabase Auth is active at `http://localhost:3000`. Synthetic email confirmation, login, redirects, persistence, logout and legacy linking passed. Google account selection and signup email delivery remain pending.
@@ -523,6 +531,97 @@ Date **2026-12-27**, Europe/Belgrade. Branch `main`, base `e052b9a`. Preserved t
 - All 99 regressions passed, including the disposable PostgreSQL integration and a new partial-schema regression. Production build, Prisma validation, typecheck, ESLint and Git diff checks passed. ESLint retained seven existing warnings. The computer-use service had no browser host or native pipe, so screenshots and interactive layout checks remain open.
 
 The rollout changed only the authorized hosted development database and the local checkout. The public Vercel deployment's database target is unverified. The next approval gate is Vercel target verification and visual review of the Home panel.
+
+## Sprint 8 / iterations 8.1–8.5 — Moments & Social Feed
+
+Baseline `main` at `00f90e9` with a clean working tree. Read the canonical repository documents and the two requested local boards.
+
+- Added photo-first Moments to Unified Create, with optional caption, date, venue, eligible plan and connection tags, editable audience and separate map-sharing opt-in. Reused the existing crop controls, post cards and interactions. Added Nearby and Connections views, persisted friend tags, self-untagging, threaded replies and in-app notifications. Moments are also available through Home, eligible Profiles and Communities.
+- Added a separate Discover Moments layer with recent public-venue photo markers, venue grouping, heat, map details and directions. It reuses the existing MapLibre instance and per-account cache. Publishing, editing, deleting and changing relevant privacy settings invalidate the current viewer's cache. Other already-open sessions pick up changes on refresh or expiry of the existing short map cache. Direct content and media requests check current eligibility.
+- Added organic text and photo updates from the business dashboard, public business profile and relevant Home results. Existing official events can be linked without creating or changing events. The server checks current ownership or accepted manager access.
+
+### Database and Storage
+
+- Verified the authorized hosted development target and backed up the public schema before applying only `20261228000100_add_moments_and_social_feed`. The protected local archive retained 53 table-data sections and passed a full read and checksum verification. Verified the four new tables have row-level security and that anonymous and authenticated database roles cannot read them directly. App and Auth identity, content and participation relationship checks matched before and after.
+- Created the private `irl-private-post-media` bucket on the verified development target, limited to 8 MiB JPEG, PNG and WebP. The app uses the ignored development environment setting `IRL_PRIVATE_POST_MEDIA_BUCKET`. New uploads are decoded, limited, normalized and stripped of metadata. Media reads check the parent post or public business's access rules.
+
+### Validation and remaining acceptance
+
+| Check | Result |
+| --- | --- |
+| Security and integration regressions with disposable PostgreSQL databases | **102 passed, 0 failed, 0 skipped.** Coverage includes image decoding and metadata removal, map expiry and scoping, preserved plan participation, tag removal and notifications, threaded replies and authorized business publishing. |
+| Hosted-development HTTP and Storage smoke | Passed through real Supabase sign-in, Home and IRL Now, ordinary Post and Moment publication, private Storage and direct-access denial, failed upload and retry, map eligibility, opt-in and revocation, tag notification, reaction and a business-only owner's photo update linked to an existing event. Synthetic Auth, database and Storage fixtures were removed. |
+| Built-app HTTP on loopback | Authenticated rendering passed for Home, the Moment composer and feed, Discover and the Moments map API, Profile, Communities, My Plans, Chat and IRL Now. Visual and browser interactions were outside this HTTP check. |
+| Prisma generation and validation, TypeScript, ESLint, production build, Git diff | Passed. ESLint reported seven existing warnings and zero errors. |
+| Browser screenshots, interactive layouts and themes | Pending. The isolated browser host was unavailable. The Windows browser window was already in use and automatic approval review blocked opening its unrelated state. Desktop, tablet and mobile visual and keyboard acceptance remain open. |
+
+Changes are local with the schema and Storage prepared on authorized hosted development. No Vercel deployment or production changes. Sprint 9 follows review. Sprint 10 retains general polishing and cross-product acceptance.
+
+## Sprint 9 / iterations 9.1–9.4 — Monetization & Business Promotion
+
+Baseline `main` at `00f90e9` with Sprint 8 changes still in the working tree. Preserved the Sprint 8 changes and existing Free, authentication, business and safety flows. Read the canonical documents, the Sprint 9 brief and the relevant linked Design Logbook decisions.
+
+| Iteration | Implemented |
+| --- | --- |
+| 9.1 | Both Gemini callers use the managed gateway. It records request attempts, effective model metadata, latency, provider tokens and cache activity. Successful account searches and potentially billable attempts use separate accounting. Atomic reservations enforce UTC budgets, rate limits and quotas. Keyword search remains available. People lookup prioritizes exact and prefix handles with existing privacy rules. Organic affinities use weighted, recent signals from eligible public plans. Added feedback, reset and opt-in regional event discovery using separately approved events. |
+| 9.2 | Free, Premium and Gifted Premium, one-time launches, stored dismissals, sandbox renewals/cancellations/refunds, receipts, membership settings, saved searches and notification alerts. Free retains existing core features. |
+| 9.3 | Business Management has Insights and Promotions. Metrics distinguish authenticated views, impression reach and clicks. Campaigns use owned public content, an independent approval service, fixed price snapshots and sandbox activation. Relevant sponsored content is eligible only in For You after ten organic items. Active Premium and gifts are ad-free. |
+| 9.4 | Server-issued viewport tickets, minimum elapsed time, per-campaign serialization, replay prevention, viewer/campaign per-day frequency limits, integer EUR budget ceilings and separate credits. The sandbox ledger records measured delivery without making charges. |
+
+### Development rollout and cost evidence
+
+- Backed up the verified authorized Supabase development database to the protected local `.irl-sprint9-dev-backup-20261228-202156Z/public-before-sprint9.dump`. Verified all 57 public table-data sections, checksum and a complete archive read.
+- Applied only `20261228000200_add_sandbox_monetization`. Verified row-level security and denial of direct client reads on all 18 new tables. Existing app and Auth IDs, post and reply links, plan participation, business event ownership and Smart Invite membership fingerprints matched during the migration. Verified zero case-insensitive username collision groups. Regenerated the workspace Prisma Client and confirmed the restarted local sign-in route returned HTTP 200.
+- Both previous Gemini code paths asked for `gemini-2.5-flash`. Google documents automatic routing to `gemini-3.5-flash-lite`. Sprint 9 pins the latter and estimates text costs using standard list rates of USD 0.30 per million input tokens and USD 2.50 per million output and reasoning tokens. The synthetic retry case recorded a failed attempt with unknown usage and a successful attempt with 100 input and 20 output tokens, estimated at USD 0.00008. There were no live provider requests during validation. These are estimates and conservative reserves, independent of external invoices. [Google model lifecycle](https://aistudio.google.com/docs/models/gemini-2.5-flash), [Standard Gemini API pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)
+
+### Validation
+
+| Check | Result |
+| --- | --- |
+| `npm run test:security` with three separate loopback databases | **106 passed, 0 failed or skipped.** Includes concurrent AI reservations and provider retries, handle search visibility, interest evidence and reset, gift duplication, renewal/refund, saved alerts and destination approval, independent campaign review, non-owner rejection, ad-free memberships, impression pacing, replay, frequency, concurrency, ledger credits and analytics authorization. |
+| Prisma validation, workspace and isolated generation, TypeScript, ESLint, production build and Git diff | Passed. ESLint has seven baseline warnings and zero errors. The first simultaneous build hit a Windows Prisma engine file lock. Regenerating after the database test process closed fixed it. |
+| Authenticated built-app HTTP on a disposable database | Passed normal sign-in, gifted membership and settings, Discover save control, Business Management, Insights and Promotions, Home and IRL Now. Verified the disabled AI route returns 503 and keyword search still returns results or an empty result set. Test fixtures were cleaned up. |
+| Interactive browser and live integrations | The isolated browser host was unavailable. Desktop, tablet, mobile, theme and keyboard acceptance remain open. Live provider requests, payment verification and real sponsored delivery were outside the authorized scope. |
+
+### Review and release gates
+
+- Start manual review at Settings → Membership, Discover filters, and Business Management → Insights and Promotions. The README records setup and flag defaults for a disposable sandbox. Campaign/region reviews require an independent active administrator via the authorized services. The Sprint 10 Admin Portal will expose those review controls.
+- Measurement uses client visibility plus server-issued timing and eligibility checks. A viewport measurement does not prove attention or eliminate browser automation fraud. Commercial delivery requires approved fraud monitoring, external billing and reconciliation acceptance. The maintenance endpoint is ready for an approved scheduler. No scheduler was installed.
+- No deployment, production-data change, live checkout or public promotion activation. Next is Sprint 10 — Administration & Platform Operations. Sprint 11 covers web QA and release. Sprint 12 begins native development.
+
+## Sprint 9 follow-up — Local development startup
+
+On branch `main` at `00f90e9`, the background Next.js process started during Sprint 9 review was still listening on port 3000. Reproduced the terminal failure with `npm run dev`. Next.js tried port 3001 and exited because the same checkout already had an active development server.
+
+Stopped the verified background process. A fresh `npm run dev` started on port 3000 and `/login` returned HTTP 200. Stopped the verification instance and confirmed port 3000 was free for the IDE terminal. No application, environment or database changes.
+
+## Sprint 10.1 — Staff portal foundation
+
+Started 2026-12-28 on `main` at `00f90e9` with the existing Sprint 8 and Sprint 9 work uncommitted. Scope is the staff portal, Supabase TOTP, staff roles and invitation management, session safety and audit. Retained the existing authentication provider settings, consumer routes and business permissions.
+
+- Added the desktop-first `/admin` shell, `/admin/login`, `/admin/mfa/setup`, `/admin/mfa/verify` and protected Staff and Security pages. Staff sign-in uses separate HttpOnly cookies and short revocable sessions bound to an active Supabase Auth session and an explicitly provisioned staff identity. The protected server paths require verified AAL2 and a trusted TOTP factor.
+- Added seven role profiles, least-privilege checks, UUID-bound expiring invitations, staff suspension and revocation, fresh TOTP checks for mutations, backup factors and protection for the last active Owner. Staff audit entries are append-only. Owner bootstrap and verified operator recovery steps are in [Auth setup](AUTH_SETUP.md#sprint-101-staff-portal).
+- Added `20261228000300_add_admin_portal_foundation`. After intermittent connections on the earlier attempts, backed up all 75 public tables in the verified hosted development project to `.irl-sprint10-dev-backup-20261228-235122Z/public-before-sprint10.dump`. Verified the archive checksum and a full archive read. Applied only this migration, confirmed row-level security and denied direct client reads on all five new tables. Existing identity and relationship fingerprints matched. The same migration passed on a disposable database.
+- Confirmed the installed Supabase JS client and Auth SDK are both `2.101.1`. TOTP enrollment and challenge/verification are present. The documented first-factor passkey methods are absent from this version, so there is no passkey entry point. [Supabase passkey guide](https://supabase.com/docs/guides/auth/passkeys)
+
+| Check | Result |
+| --- | --- |
+| Full regression suite with four loopback databases | **111 passed, 0 failed or skipped.** Includes the large XML-prefixed provider QR regression, consumer regressions plus staff AAL1/AAL2, separate identities, invalid or expired credentials, TOTP, direct enrollment denial, role escalation denial, invitation expiry/one-time acceptance, staff suspension, last-Owner protection and immutable audit. |
+| Prisma validation and generation, TypeScript, ESLint and production build | Passed in an isolated checkout. ESLint retained seven existing warnings. The running workspace development server held Prisma's engine DLL. Stop that server before running the workspace generator. |
+| Built-app HTTP | Protected routes redirect to staff sign-in without an admin session. A consumer cookie grants no access. Direct enrollment rejects unauthenticated and cross-origin requests. Consumer login still renders. |
+| Hosted Supabase Auth and built-app HTTP | Passed with disposable Auth identities. Unprovisioned account denial, AAL1 blocking, real TOTP challenge and AAL2, one-time invitation acceptance, Owner-only directory, first-login and backup PNG enrollment, suspension and consumer login passed. The first provider run identified the large XML-prefixed QR format. Fixed its conversion and reran the complete live smoke check successfully. Test Auth and staff records were removed. The append-only test audit entries were retained. |
+| Owner acceptance and visual review | A real Owner has not been provisioned. First login with the owner's authenticator, browser interaction and theme review remain open. |
+
+No production or Vercel changes. Later Sprint 10 iterations remain outside scope.
+
+## Sprint 10.1 follow-up — Temporary development Owner
+
+2026-12-29. On `main` at `00f90e9`, provisioned `admin@example.test` as the temporary dummy Owner in the verified hosted development project. Verified the target and absence of any existing Owner before using the repository bootstrap command. The synthetic Supabase Auth identity has no consumer account or profile. Existing personal account records were untouched.
+
+- Regenerated the workspace Prisma Client, enabled the admin flag only in the ignored development override, and started the server on loopback port 3000.
+- Local staff sign-in and password submission lead to TOTP setup. The dashboard, Staff and Security routes deny password-only access. The account is ready for its first manual authenticator enrollment.
+- Stored the temporary credential in a Windows-encrypted, access-restricted file outside the Git checkout. The password is absent from tracked files and this log.
+- **Replace this test Owner before any production use.** Provision the approved Owner, complete MFA and verify their access, then revoke the dummy staff access and remove its synthetic Auth identity. The temporary role has no automatic expiration.
 
 ## Future iteration entry template
 

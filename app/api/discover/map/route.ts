@@ -27,6 +27,10 @@ export async function GET(request: Request) {
   }
 
   try {
+    if (filters.layer === "moments" && !ids) {
+      const { getMapMoments } = await import("@/server/moments");
+      return response(await getMapMoments(userId, city, filters, bounds), 200, userId);
+    }
     if (!await hasPublicPlanLocations()) return response({ venues: [], limited: false, unavailable: true }, 200, userId);
     return response(await getDiscoverMap(userId, filters, bounds, ids), 200, userId);
   } catch {

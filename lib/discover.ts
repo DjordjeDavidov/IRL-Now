@@ -92,7 +92,7 @@ export function formatDiscoverDate(iso: string, zone: string) {
 
 export const discoverTabs = ["all", "people", "events", "communities"] as const;
 export type DiscoverTab = (typeof discoverTabs)[number];
-export type DiscoverFilters = { tab: DiscoverTab; view: "list" | "map"; q: string; city: string; category: string; time: DiscoverTime | ""; page: number };
+export type DiscoverFilters = { tab: DiscoverTab; view: "list" | "map"; layer?: "moments"; q: string; city: string; category: string; time: DiscoverTime | ""; page: number };
 
 export function readDiscoverFilters(params: URLSearchParams): DiscoverFilters {
   const tab = params.get("tab") === "plans" ? "events" : params.get("tab");
@@ -102,6 +102,7 @@ export function readDiscoverFilters(params: URLSearchParams): DiscoverFilters {
   return {
     tab: discoverTabs.find((value) => value === tab) ?? "all",
     view: params.get("view") === "map" && (!city || cityById(city)) ? "map" : "list",
+    ...(params.get("layer") === "moments" && { layer: "moments" as const }),
     q: (params.get("q") ?? "").trim().slice(0, 500),
     city: readCityFilter(city) ? city : "",
     category: /^[a-z0-9][a-z0-9_-]{0,119}$/i.test(category) ? category : "",
@@ -113,6 +114,7 @@ export function readDiscoverFilters(params: URLSearchParams): DiscoverFilters {
 export function discoverHref(filters: DiscoverFilters) {
   const params = new URLSearchParams();
   if (filters.view === "map") params.set("view", filters.view);
+  if (filters.layer === "moments") params.set("layer", filters.layer);
   if (filters.tab !== "all") params.set("tab", filters.tab);
   if (filters.q) params.set("q", filters.q);
   if (filters.city) params.set("city", filters.city);
@@ -144,7 +146,11 @@ export type DiscoverCommunity = {
   category: string; count: number; description: string | null;
 };
 export type MapPlan = DiscoverPlan & { point: Coordinates };
-export type MapVenue = { id: string; name: string; point: Coordinates; plans: MapPlan[] };
+export type MapMoment = Omit<DiscoverActivity, "startsAt"> & { type: "moment"; point: Coordinates; publishedAt: string; expiresAt: string };
+export type MapItem = MapPlan | MapMoment;
+export type MapVenue = { id: string; name: string; point: Coordinates; plans: MapItem[] };
+
+export const mapItemExpiry = (item: MapItem) => Date.parse(item.type === "moment" ? item.expiresAt : item.startsAt);
 
 export function publicPlanHeatFeatures(venues: MapVenue[]) {
   return {
@@ -157,7 +163,18 @@ export function publicPlanHeatFeatures(venues: MapVenue[]) {
   };
 }
 
-export function groupMapVenues(plans: MapPlan[]): MapVenue[] {
+export function publicMomentHeatFeatures(venues: MapVenue[]) {
+  return {
+    type: "FeatureCollection" as const,
+    features: venues.flatMap(({ plans }) => plans.filter(({ type }) => type === "moment").map(({ point }) => ({
+      type: "Feature" as const,
+      geometry: { type: "Point" as const, coordinates: [point.longitude, point.latitude] },
+      properties: {},
+    }))),
+  };
+}
+
+export function groupMapVenues(plans: MapItem[]): MapVenue[] {
   const venues: MapVenue[] = [];
   const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
   for (const plan of plans) {

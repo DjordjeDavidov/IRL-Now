@@ -50,11 +50,12 @@ function filterAi(response: AiSearchResponse, filters: DiscoverFilters, zone: st
   return results;
 }
 
-export function DiscoverWorkspace({ filters: routeFilters, defaultCity, categories, results, canPin, viewerId, mapTtl, interests }: {
+export function DiscoverWorkspace({ filters: routeFilters, defaultCity, categories, results, canPin, viewerId, mapTtl, interests, canMoments, measurements }: {
   filters: DiscoverFilters; defaultCity?: string; categories: { slug: string; name: string }[];
   results: Results | null; canPin: boolean;
   viewerId: string; mapTtl: number;
   interests: import("@/lib/now-mode").CatalogInterest[];
+  canMoments: boolean; measurements: Record<string, string>;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -109,15 +110,15 @@ export function DiscoverWorkspace({ filters: routeFilters, defaultCity, categori
     try {
       const response = await fetch("/api/ai-search", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: value }), signal: controller.signal,
+        body: JSON.stringify({ query: value, requestId: crypto.randomUUID() }), signal: controller.signal,
       });
-      if (!response.ok) throw new Error("AI search unavailable");
-      const data: AiSearchResponse = await response.json();
+      const data = await response.json() as AiSearchResponse & { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "AI Search is unavailable right now.");
       if (controller.signal.aborted) return;
       setAiResponse(data);
       setDraft(null);
-    } catch {
-      if (!controller.signal.aborted) setError("AI Search is unavailable right now. You can still search by keyword.");
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(`${failure instanceof Error ? failure.message : "AI Search is unavailable right now."} You can still search by keyword.`);
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -175,27 +176,32 @@ export function DiscoverWorkspace({ filters: routeFilters, defaultCity, categori
         onClick={() => go({ tab })}>{tabName[tab]}</button>)}
     </div>}
 
+    {canMoments && (map ? <div className={styles.chips} role="group" aria-label="Map activity layer">
+      <button type="button" className={styles.chip} aria-pressed={filters.layer !== "moments"} onClick={() => go({ layer: undefined })}>Plans & business events</button>
+      <button type="button" className={styles.chip} aria-pressed={filters.layer === "moments"} onClick={() => go({ layer: "moments" })}>Moments</button>
+    </div> : <Link href={`/moments?city=${city.id}`} className={styles.textLink}>Browse Moments</Link>)}
     {(map || showPlans) && <div className={styles.filters}>
-      <div className={styles.chips} aria-label="Plan category" role="group">
+      <div className={styles.chips} aria-label="Activity category" role="group">
         <button className={styles.chip} type="button" aria-pressed={!filters.category} onClick={() => go({ category: "" })}>All categories</button>
         {categories.map(({ name, slug }) => <button type="button" key={slug} className={styles.chip}
           aria-pressed={filters.category === slug} onClick={() => go({ category: slug })}>{name}</button>)}
       </div>
-      <label className={styles.select}><CalendarDays aria-hidden="true" /><span className="sr-only">Plan dates</span>
+      {(!map || filters.layer !== "moments") && <label className={styles.select}><CalendarDays aria-hidden="true" /><span className="sr-only">Plan dates</span>
         <select value={filters.time || (map ? "two" : "")} onChange={(event) => go({ time: event.target.value as DiscoverTime | "" })}>
           {!map && <option value="">Any upcoming date</option>}
           {discoverTimes.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
         </select>
-      </label>
+      </label>}
     </div>}
 
     {pending && <p className={styles.message} role="status">Updating Discover…</p>}
-    {map ? <DiscoverMap key={`${viewerId}:${city.id}`} city={city} filters={filters} aiPlans={aiPlans} back={back} canPin={canPin} viewerId={viewerId} ttl={mapTtl} /> : (
+    {map ? <DiscoverMap key={`${viewerId}:${city.id}`} city={city} filters={filters} aiPlans={aiPlans} back={back}
+      canPin={filters.layer === "moments" ? canMoments : canPin} viewerId={viewerId} ttl={mapTtl} /> : (
       <div className={styles.results} aria-busy={pending}>
         {!hasResults && <p className={styles.empty}>No results match this search and its filters.</p>}
         {showPlans && Boolean(listed?.plans.length) && <section aria-labelledby="discover-plans">
           <h2 id="discover-plans">Plans</h2>
-          <div className={styles.planGrid}>{listed?.plans.map((plan) => <DiscoverPlanCard key={plan.id} plan={plan} zone={zone} back={back} />)}</div>
+          <div className={styles.planGrid}>{listed?.plans.map((plan) => <DiscoverPlanCard key={plan.id} plan={plan} zone={zone} back={back} ticket={measurements[plan.id]} />)}</div>
         </section>}
         {showPeople && Boolean(listed?.people.length) && <section aria-labelledby="discover-people">
           <h2 id="discover-people">People</h2>

@@ -52,7 +52,7 @@ export function visibleActivityWhere(viewerId: string): Prisma.activitiesWhereIn
       { OR: [
         { invite_visibility: "PUBLIC" },
         { creator_id: viewerId },
-        { users: { is: { OR: inviteAudience(viewerId) } } },
+        { invite_visibility: "FOLLOWERS_FRIENDS", users: { is: { OR: inviteAudience(viewerId) } } },
       ] },
     ],
   };
@@ -72,7 +72,7 @@ export function visiblePostWhere(viewerId: string, extra: Prisma.postsWhereInput
       { OR: [
         { invite_visibility: "PUBLIC" },
         { author_id: viewerId },
-        { users: { is: { OR: inviteAudience(viewerId) } } },
+        { invite_visibility: "FOLLOWERS_FRIENDS", users: { is: { OR: inviteAudience(viewerId) } } },
       ] },
     ],
   };

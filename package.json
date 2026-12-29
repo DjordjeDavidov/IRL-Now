@@ -11,6 +11,7 @@
     "test:security": "node --test tests/user-data-security.test.cjs",
     "prisma:pull": "prisma db pull",
     "prisma:generate": "prisma generate",
+    "admin:staff": "node scripts/admin-staff.cjs",
     "prisma:seed": "node prisma/seed.js"
   },
   "prisma": {
@@ -31,6 +32,7 @@
     "next": "^16.2.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
+    "sharp": "0.34.5",
     "zod": "^4.3.6"
   },
   "devDependencies": {

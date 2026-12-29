@@ -16,9 +16,14 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     if (!viewer) return unavailable();
     const post = await prisma.posts.findFirst({
       where: visiblePostWhere(viewer, { id, image_url: `/api/posts/${id}/image` }),
-      select: { image_path: true },
+      select: { image_path: true, post_type: true },
     });
     if (!post?.image_path) return unavailable();
+    if (post.post_type === "MOMENT_POST") {
+      const { readSocialPhoto } = await import("@/server/social-media");
+      const body = await readSocialPhoto("moments", id, post.image_path);
+      return body ? new Response(body, { headers: { ...headers, "Content-Type": "image/webp" } }) : unavailable();
+    }
     const photo = await readPrivatePostPhoto(id, post.image_path);
     if (!photo) return unavailable();
     return new Response(photo.body, { headers: { ...headers, "Content-Type": photo.contentType } });

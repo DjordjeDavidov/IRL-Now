@@ -1,4 +1,5 @@
 import { publicUserSelect, publicProfileSelect } from "@/lib/user-projections";
+import { handleRank, peopleSearchTerm } from "@/lib/people-search";
 import { NextResponse } from "next/server";
 import { availableUserWhere, upcomingActivityWhere, visibleCommunityWhere } from "@/server/content-access";
 import { prisma } from "@/lib/prisma";
@@ -12,70 +13,51 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const query = searchParams.get("q")?.trim() ?? "";
+  const term = peopleSearchTerm(searchParams.get("q") ?? "");
+  const { handle, name, literal } = term;
 
-  if (query.length < 2) {
+  if (name.length < 2) {
     return NextResponse.json({ results: [] });
   }
 
   try {
-    const [users, communities, activities] = await Promise.all([
-      prisma.users.findMany({
-        where: {
-          ...availableUserWhere(userId),
-          id: { not: userId },
-          profiles: { is: { profile_visibility: "PUBLIC" } },
-          OR: [
-            {
-              username: {
-                contains: query,
-                mode: "insensitive",
-              },
-            },
-            {
-              profiles: {
-                is: {
-                  full_name: {
-                    contains: query,
-                    mode: "insensitive",
-                  },
-                },
-              },
-            },
-          ],
-        },
-        select: {
-          ...publicUserSelect,
-          profiles: { select: publicProfileSelect },
-        },
-        take: 4,
-        orderBy: { created_at: "desc" },
+    const visible = { ...availableUserWhere(userId), id: { not: userId }, profiles: { is: { profile_visibility: "PUBLIC" as const } } };
+    const select = { ...publicUserSelect, profiles: { select: publicProfileSelect } } as const;
+    const match = { contains: literal, mode: "insensitive" as const };
+    const [exact, prefixes, otherUsers, communities, activities] = await Promise.all([
+      prisma.users.findFirst({ where: { ...visible, username: { equals: name, mode: "insensitive" } }, select,
+        orderBy: { username: "asc" } }),
+      prisma.users.findMany({ where: { ...visible, username: { startsWith: literal, mode: "insensitive" } }, select,
+        take: 5, orderBy: { username: "asc" } }),
+      handle ? [] : prisma.users.findMany({
+        where: { ...visible, OR: [{ username: match }, { profiles: { is: { full_name: match } } }] },
+        select, take: 8, orderBy: { username: "asc" },
       }),
-      prisma.communities.findMany({
+      handle ? [] : prisma.communities.findMany({
         where: {
           AND: [visibleCommunityWhere(userId)],
           OR: [
             {
               name: {
-                contains: query,
+                contains: literal,
                 mode: "insensitive",
               },
             },
             {
               description: {
-                contains: query,
+                contains: literal,
                 mode: "insensitive",
               },
             },
             {
               category: {
-                contains: query,
+                contains: literal,
                 mode: "insensitive",
               },
             },
             {
               custom_category: {
-                contains: query,
+                contains: literal,
                 mode: "insensitive",
               },
             },
@@ -91,25 +73,25 @@ export async function GET(request: Request) {
         take: 4,
         orderBy: { created_at: "desc" },
       }),
-      prisma.activities.findMany({
+      handle ? [] : prisma.activities.findMany({
         where: {
           ...upcomingActivityWhere(userId, new Date()),
           OR: [
             {
               title: {
-                contains: query,
+                contains: literal,
                 mode: "insensitive",
               },
             },
             {
               description: {
-                contains: query,
+                contains: literal,
                 mode: "insensitive",
               },
             },
             {
               location_text: {
-                contains: query,
+                contains: literal,
                 mode: "insensitive",
               },
             },
@@ -127,6 +109,8 @@ export async function GET(request: Request) {
       }),
     ]);
 
+    const users = [...new Map([...(exact ? [exact] : []), ...prefixes, ...otherUsers].map((person) => [person.id, person])).values()]
+      .sort((a, b) => handleRank(b.username, name) - handleRank(a.username, name)).slice(0, 8);
     return NextResponse.json({
       results: [
         ...users.map((user) => ({

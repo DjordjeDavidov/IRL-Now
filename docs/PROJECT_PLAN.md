@@ -152,6 +152,33 @@ Applied `20261227000400_add_plan_chat_and_connection_notifications` on the autho
 
 Migration `20261227000600_add_irl_now_mode` adds the catalog metadata, favorites, suggestions, plan tags, availability, groups, membership and messages. Existing users, profile-interest associations, plans and chat remain in their current tables. Review the operational settings and validation in [README](../README.md) and [Progress](PROGRESS.md). **Sprint 8 — Moments & Social Feed** follows Sprint 7 review.
 
+### Sprint 8 — Moments & Social Feed
+
+| Iteration | Status |
+| --- | --- |
+| 8.1 Moments | Implemented locally / In review. Unified Create supports photo-first Moments, private image processing, optional venue/date/eligible plan/tags/audience and separate public map opt-in. Eligible past plans link to the Moment composer. |
+| 8.2 Social feed and interactions | Implemented locally / In review. Moments reuse Home Feed V2, Profile, Communities and post details. Posts and Moments support durable connection tags, recipient notifications and self-removal. Replies inherit the parent post's audience. |
+| 8.3 Discover Map | Implemented locally / In review. Separate Moments layer and heat use qualifying recent public-venue records, photo markers and shared venue grouping and map cache. |
+| 8.4 Business updates | Implemented locally / In review. Accepted managers and owners can publish organic text or photo updates from the dashboard, including links to existing official events. Updates appear on public business profiles and relevant Home results. |
+| 8.5 Integration | 102 regressions and authenticated hosted-development HTTP validation passed. The additive migration and private Storage bucket are in place on the authorized development project. Browser screenshots, cross-viewport and theme acceptance are open. |
+
+The map window defaults to 24 hours from publication and is configurable independently of content retention. The next planned feature phase is **Sprint 9 — Monetization and Business Analytics**, after Sprint 8 review. The Sprint 9 brief moves extensive cross-product acceptance to Sprint 11.
+
+### Sprint 9 — Monetization & Business Promotion
+
+| Iteration | Status |
+| --- | --- |
+| 9.1 AI, people search and personalization | Implemented locally / In review. Both Gemini paths use one budget and quota service. Keyword and handle search stay independent. Learned affinities use a bounded, recent public-activity history and separate advertising preferences. Regional event discovery requires viewer travel opt-in and explicit destination approval. |
+| 9.2 Free, Premium and gifts | Implemented locally / In review. Server-authoritative membership, one-time gift with expiration, dismissals, sandbox receipt and event records, saved searches and in-app plan alerts. Commercial flags are disabled by default. |
+| 9.3 Business insights and promotions | Implemented locally / In review. Authorized views and click aggregates, campaign draft and approval workflows, relevant clearly labeled For You slots, viewer feedback and ad-free Premium. Existing business publishing remains available to Free accounts. |
+| 9.4 Billing and acceptance | Implemented locally / In review. Signed viewport tickets, per-campaign locking, spend and impression ceilings, versioned sandbox pricing, ledger credits and maintenance services. Production activation requires separate authorization and measurement acceptance. |
+
+**Sprint 10 — Administration & Platform Operations** follows review. The Admin Portal can use the existing services for approval, AI budgets, announcements, maintenance and platform metrics. **Sprint 11 — Web QA, polishing and release** follows administration. **Sprint 12** begins native development after the web release gate.
+
+### Sprint 10.1 — Admin Portal Foundation
+
+Implemented locally / In review. Separate staff sign-in, Supabase TOTP verification, short server-controlled staff sessions, Owner-managed permissions and invitations, backup authenticators and append-only audit records. The existing consumer and business journeys remain separate. See [staff authentication and Owner setup](AUTH_SETUP.md#sprint-101-staff-portal) and [validation](PROGRESS.md). Later Sprint 10 dashboards and moderation, promotion, finance and content workflows remain scheduled separately.
+
 ## Revision 7 delivery sequence
 
 | Sprint | Goal and gate |
@@ -165,11 +192,11 @@ Migration `20261227000600_add_irl_now_mode` adds the catalog metadata, favorites
 | 5 | Profiles, mutual connections, Match Details, business venues and events. Iterations 5.1–5.6 are implemented locally and in review. Hosted development migrations passed. Hosted signup acceptance is open. |
 | 6 | Communication and notifications. Iterations 6.1–6.5 and Business Account Review are implemented and in review. Hosted development has the plan chat and notification migration and private chat Storage. |
 | 7 | IRL Now Mode, iterations 7.1–7.5. Applied the additive migration to authorized hosted development. Finish browser acceptance and verify the Vercel rollout target. |
-| 8 | Moments and social feed. Audience, media, moderation, eligible opt-in venue sharing, business posts, announcements and the public business feed. |
-| 9 | Monetization, business analytics, engagement metrics and paid promotions. Build and test entitlement and sponsorship foundations. Commercial activation is a separate decision. |
-| 10 | Web release readiness. Cross-product security, accessibility, responsive/theme, operational and rollback checks. |
-| 11 | React Native foundation and iOS/Android beta after the web release gate. |
-| 12+ | Native parity, platform acceptance and release. |
+| 8 | Moments and Social Feed, iterations 8.1–8.5. Implemented locally / In review. Hosted development migration, Storage and authenticated HTTP checks passed. Visual browser acceptance remains open. |
+| 9 | Sandbox monetization, business insights and promotion foundations, implemented locally / In review. Live spending, charges and sponsored delivery remain approval-gated. |
+| 10 | Administration & Platform Operations, including the Admin Portal and operational workflows. |
+| 11 | Extensive web QA, polishing and release. Cross-product security, accessibility, responsiveness, themes and rollback. |
+| 12+ | Native development begins after the web release gate, followed by parity, platform acceptance and release. |
 
 Sprint numbers are planning units. Exact dates, estimates, later ticket IDs and detailed product decisions remain open where Revision 7 leaves them unresolved. Its first visible web implementation slice is Landing V2 (IRL-102). The Design Logbook's Home/Feed concept is a design workstream. Preserve approved design decisions and consult the relevant boards when each slice begins.
 

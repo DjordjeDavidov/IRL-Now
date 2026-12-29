@@ -253,6 +253,9 @@ export async function updateSettingsAction(_: FormState, formData: FormData): Pr
     };
   }
 
+  if (parsed.data.profile_visibility !== currentUser.profile?.profile_visibility) {
+    await (await import("@/server/discover-map-invalidation")).invalidateDiscoverMap();
+  }
   revalidatePath("/settings");
   revalidatePath("/profile");
   revalidatePath(`/profile/${parsed.data.username.toLowerCase()}`);

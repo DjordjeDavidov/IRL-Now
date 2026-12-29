@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeft, BarChart3, CalendarDays, ImageIcon, Megaphone, X } from "lucide-react";
+import { ArrowLeft, BarChart3, CalendarDays, Camera, ImageIcon, Megaphone, X } from "lucide-react";
 import { useState } from "react";
 import { publishContentAction } from "@/actions/feed";
 import { publishPlanAction } from "@/actions/plans";
 import { CreatePostCard } from "@/components/create-post-card";
+import { MomentForm, type MomentFormOptions, type MomentInitial } from "@/components/moments/moment-form";
 import { PlanForm, type PlanFormProps } from "@/components/plans/plan-form";
 import planStyles from "@/components/plans/plans.module.css";
 import { createTypes, type CreateCommunity, type CreateType, type LinkablePlan } from "@/lib/create-content";
@@ -14,6 +15,7 @@ import styles from "./create.module.css";
 const choices = {
   plan: { label: "Plan", icon: CalendarDays },
   post: { label: "Post", icon: ImageIcon },
+  moment: { label: "Moment", icon: Camera },
   alert: { label: "Alert", icon: Megaphone },
   poll: { label: "Poll", icon: BarChart3 },
 };
@@ -26,13 +28,14 @@ function Header({ title, back, close }: { title: string; back: () => void; close
   </header>;
 }
 
-export function CreateWorkspace({ initialType, back, author, community, plans, privatePhotos, planProps }: {
+export function CreateWorkspace({ initialType, back, author, community, plans, privatePhotos, planProps, moment }: {
   initialType: CreateType;
   back: string;
   author: { name: string; avatarUrl: string | null; profilePrivate: boolean };
   community: CreateCommunity | null;
   plans: LinkablePlan[];
   privatePhotos: boolean;
+  moment?: MomentFormOptions;
   planProps: Pick<PlanFormProps, "initial" | "categories" | "communities" | "pinAvailable" | "linkedBusiness" | "interestOptions">;
 }) {
   const [type, setType] = useState(initialType);
@@ -48,9 +51,9 @@ export function CreateWorkspace({ initialType, back, author, community, plans, p
 
   return (
     <div className={styles.workspace}>
-      <Header title="Create" back={goBack} close={exit} />
+      <Header title={type === "moment" ? "Create Moment" : "Create"} back={goBack} close={exit} />
       <div className={styles.selector} role="group" aria-label="Content type">
-        {createTypes.map((choice) => {
+        {createTypes.filter((choice) => choice !== "moment" || moment || initialType === "moment").map((choice) => {
           const { label, icon: Icon } = choices[choice];
           return <button key={choice} type="button" aria-pressed={type === choice} disabled={draft.pending} onClick={() => {
             if (choice === type) return;
@@ -68,11 +71,25 @@ export function CreateWorkspace({ initialType, back, author, community, plans, p
             <PlanForm {...planProps} action={publishPlanAction} back={back} wizardStep={step} onStepChange={setStep}
               onStatusChange={setDraft} onExit={exit} communityContext={community} />
           </>
-        : <CreatePostCard key={type} type={type} action={publishContentAction} author={author}
+        : type === "moment" ? moment ? <MomentForm options={moment} onStatus={setDraft} onCancel={exit} />
+          : <p role="status">Moments publishing is temporarily unavailable.</p>
+        : <CreatePostCard key={type} type={type} action={publishContentAction} author={author} tagging={Boolean(moment)}
           community={community} plans={plans} privatePhotos={privatePhotos} onStatusChange={setDraft} />}
       {guard.discardDialog}
     </div>
   );
+}
+
+export function EditMomentWorkspace({ options, initial }: { options: MomentFormOptions; initial: MomentInitial }) {
+  const [draft, setDraft] = useState(cleanDraft);
+  const back = `/posts/${initial.id}`;
+  const guard = useDraftGuard(draft, back);
+  const exit = () => guard.leave(back);
+  return <div className={styles.workspace}>
+    <Header title="Edit Moment" back={exit} close={exit} />
+    <MomentForm options={options} initial={initial} onStatus={setDraft} onCancel={exit} />
+    {guard.discardDialog}
+  </div>;
 }
 
 export function EditPlanWorkspace(props: PlanFormProps) {

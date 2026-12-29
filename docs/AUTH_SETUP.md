@@ -92,6 +92,58 @@ Google OAuth initiation and PKCE were verified earlier. Complete the following o
 - The authorized hosted provider reported Confirm Email **On** during this iteration. Dashboard access and a Management API credential were unavailable. No hosted setting was changed. Complete a fresh hosted development signup after changing it. Before public release, enable **Confirm email** and verify delivery, confirmation, password recovery and legacy-link behavior using approved test inboxes. [Supabase production checklist](https://supabase.com/docs/guides/security/production-checklist)
 - Both Sprint 5 migrations are applied to the authorized hosted development database. The rollout verified row-level security and checked that `anon` and `authenticated` lack direct access to the seven new tables. The application connection can read all seven models. [Rollout and backup evidence](PROGRESS.md)
 
+## Sprint 10.1 staff portal
+
+### Routes and assurance
+
+| Route | Access |
+| --- | --- |
+| `/admin/login` | Password sign-in for an explicitly provisioned, email-verified Supabase identity. No registration. |
+| `/admin/mfa/setup` and `/admin/mfa/enrollment` | First-factor staff admission authorizes initial enrollment only. Adding a backup requires an active staff session and fresh TOTP verification. The enrollment endpoint only accepts POST and returns a no-store QR image to that staff session. |
+| `/admin/mfa/verify` | Verify a trusted TOTP factor, or verify again before a sensitive action. |
+| `/admin` and `/admin/security` | Active staff, live Supabase session, verified AAL2, trusted TOTP and an unexpired staff session. |
+| `/admin/staff` | Owner only. Inviting, changing roles, suspending, restoring and revoking require fresh TOTP verification. |
+| Security audit view | Owner only. Audit entries are append-only, including security and access changes. |
+
+Staff sessions use separate HttpOnly cookies scoped to `/admin`. The server verifies the Supabase identity and signed AAL, then matches the live Auth session ID against the application session and staff record. Regular sign-in, existing business roles and legacy application roles do not grant staff access. Staff accounts should use dedicated verified Supabase identities because Supabase MFA enrollment can invalidate other sessions for the same identity. [Supabase TOTP guide](https://supabase.com/docs/guides/auth/auth-mfa/totp) · [Supabase session lifecycle](https://supabase.com/docs/guides/auth/sessions)
+
+### Permission matrix
+
+| Role | Available in 10.1 | Reserved for later admin iterations |
+| --- | --- | --- |
+| Owner / Super Admin | Portal, own security, staff directory and management, audit view | All specialist permissions |
+| Moderator | Portal and own security | Moderation review |
+| Customer Support | Portal and own security | Support read |
+| Analyst | Portal and own security | Analytics read |
+| Business / Campaign Manager | Portal and own security | Campaign review |
+| Finance Manager | Portal and own security | Finance read |
+| Content Manager | Portal and own security | Content management |
+
+Invitations are bound to one verified Supabase Auth UUID, expire after 24 hours by default and are consumed on successful MFA. An Owner can cancel or reissue a pending invitation. The portal records the invitation but does not send email. Send the portal address through your approved staff channel after verifying the recipient. Staff cannot edit their own roles or access. Role changes and access revocation invalidate the affected staff sessions. The last active Owner is protected in both the application and database.
+
+### Owner's first login on authorized development
+
+1. The Sprint 10.1 migration is applied to the authorized hosted development project. For another authorized target, verify the target and back it up before applying the migration. In the approved project's Supabase Dashboard, make sure Email sign-in and Authenticator App TOTP enrollment and verification are enabled. Keep the existing consumer provider and redirect settings.
+2. In that project's **Authentication → Users**, select or create a dedicated staff Auth account. Verify its email ownership and secure its password through your team's approved credential process. Copy its **Auth user UUID** and the project's development **reference ID**. An application profile or existing business account is unnecessary.
+3. Stop your current development server if it is running. From the IRL Now Git root, run `npm run prisma:generate`, then run `npm run admin:staff -- bootstrap <SUPABASE_AUTH_USER_UUID> <DEVELOPMENT_PROJECT_REF>`. This operator command checks that the app uses a loopback origin and that both database connections match the explicitly supplied Auth project. It verifies the identity in Auth and provisions only the first Owner.
+4. Set `IRL_ADMIN_ENABLED=true` in the ignored development configuration if needed. Keep `IRL_AUTH_MODE=supabase` and the existing loopback `IRL_AUTH_SITE_URL`. Start Next.js with `npm run dev`. Use that exact configured origin, for example `http://localhost:3000/admin/login`.
+5. Enter the staff email and password. Select **Show enrollment QR code** and scan it with Apple Passwords, Google Authenticator or another TOTP app. Enter the current six-digit code. If that identity already has verified TOTP, use the existing authenticator when prompted. Only AAL2 plus the staff session opens the portal.
+6. Open **Security → Add backup authenticator** and enroll an authenticator on a separate device. On a later login, enter an available TOTP code after the password. Use **Verify again** before sensitive changes.
+
+### Recovery and session policy
+
+Use the backup authenticator first. To remove a factor in Security, verify using a different trusted factor. If all factors are lost, have an authorized Supabase project operator verify the staff member out of band, ideally with independent second-person approval. Email access or a consumer password reset alone cannot reopen the portal.
+
+1. After recording the verified recovery in your secure incident system, run `npm run admin:staff -- lock-recovery <SUPABASE_AUTH_USER_UUID> <DEVELOPMENT_PROJECT_REF>`. It locks enrollment and revokes existing staff sessions and trusted factors in the portal. The Owner role is retained.
+2. Through your approved Supabase Auth administration procedure, rotate the identity's password, revoke its provider sessions, and remove verified provider factors. Supabase provides privileged MFA factor management. Keep service-role credentials out of the terminal transcript and incident notes. [Supabase MFA Admin API](https://supabase.com/docs/reference/javascript/admin-mfa-listfactors) · [Supabase sign-out and scope](https://supabase.com/docs/guides/auth/signout)
+3. Run `npm run admin:staff -- allow-recovery <SUPABASE_AUTH_USER_UUID> <DEVELOPMENT_PROJECT_REF>`. It checks that the provider has no active sessions or verified factors and opens a 15-minute enrollment window. Sign in with the rotated password and verify a newly enrolled TOTP factor. A successful verification closes the window.
+
+Server settings `IRL_ADMIN_IDLE_SECONDS`, `IRL_ADMIN_ABSOLUTE_SECONDS`, `IRL_ADMIN_FRESH_MFA_SECONDS` and `IRL_ADMIN_INVITE_SECONDS` default to 900, 28,800, 300 and 86,400 seconds. First-factor admissions expire after ten minutes. Staff audit records include the event, staff actor and target IDs, timestamp, result, and an allowlisted reason where applicable. Credentials, challenges, codes, QR images and session cookie values are excluded from audit storage.
+
+### Passkey compatibility
+
+Supabase documents first-factor passkeys as experimental and opt-in. The installed `@supabase/supabase-js` and `@supabase/auth-js` 2.101.1 do not expose `signInWithPasskey` or `registerPasskey`. The portal uses TOTP. Review an SDK update and the approved relying-party origin before adding passkeys, and retain the AAL2 requirement. No consumer sign-in or relying-party domain change is needed for this iteration. [Supabase passkey documentation](https://supabase.com/docs/guides/auth/passkeys)
+
 ## Vercel production authentication
 
 - The local development override sets `IRL_AUTH_MODE=supabase` and uses a loopback `IRL_AUTH_SITE_URL`. Both are absent when the same checkout resolves environment variables in production mode. Vercel needs its own **Production** settings. Set `IRL_AUTH_MODE=supabase`, `IRL_AUTH_SITE_URL=https://irlnow-three-lime.vercel.app`, and the URL and publishable key for the Supabase project that owns the intended live accounts. The app also accepts the project's legacy anon key. Vercel applies environment updates to a new deployment. [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)

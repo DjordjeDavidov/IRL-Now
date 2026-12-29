@@ -3,7 +3,7 @@ import { cityForVenue, discoverCities, type Coordinates } from "@/lib/discover";
 export type LocationMode = "city" | "place";
 export type SelectedLocation = {
   mode: LocationMode; name: string; address: string; city: string; country: string; countryCode: string;
-  point?: Coordinates; providerId?: string; source: "geoapify" | "catalog"; credit?: string;
+  point?: Coordinates; providerId?: string; source: "geoapify" | "catalog"; credit?: string; publicVenue?: boolean;
 };
 export type LocationSuggestion = SelectedLocation & { receipt?: string; id: string };
 export type PublicLocationDetails = {

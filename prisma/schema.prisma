@@ -10,6 +10,7 @@ datasource db {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model activities {
+  saved_search_deliveries saved_search_deliveries[]
   id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   creator_id            String                  @db.Uuid
   community_id          String?                 @db.Uuid
@@ -84,6 +85,7 @@ model activity_public_locations {
 }
 
 model activity_categories {
+  moment_venues moment_venues[]
   id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                      String                      @unique @db.VarChar(100)
   slug                      String                      @unique @db.VarChar(120)
@@ -228,6 +230,7 @@ model community_vibe_tags {
 }
 
 model interests {
+  affinity_feedback affinity_feedback[]
   id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                String                @unique @db.VarChar(100)
   slug                String                @unique @db.VarChar(120)
@@ -293,6 +296,8 @@ model post_saves {
 }
 
 model posts {
+  moment_venue moment_venues?
+  friend_tags post_friend_tags[]
   id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   author_id         String            @db.Uuid
   community_id      String?           @db.Uuid
@@ -330,6 +335,8 @@ model posts {
 }
 
 model post_comments {
+  reply_link post_comment_threads? @relation("reply_link")
+  thread_replies post_comment_threads[] @relation("thread_parent")
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   post_id    String   @db.Uuid
   user_id    String   @db.Uuid
@@ -505,6 +512,18 @@ model user_vibe_tags {
 }
 
 model users {
+  ai_search_runs ai_search_runs[]
+  ai_attempts ai_provider_attempts[]
+  membership_grants membership_grants[]
+  subscription_events subscription_events[]
+  announcement_dismissals announcement_dismissals[]
+  discovery_preferences discovery_preferences?
+  affinity_feedback affinity_feedback[]
+  saved_discover_searches saved_discover_searches[]
+  destination_reviews destination_event_approvals[]
+  promotion_reviews promotion_reviews[]
+  promotion_feedback promotion_feedback[]
+  received_post_tags post_friend_tags[]
   now_availability now_availability?
   now_memberships now_group_members[]
   now_messages now_group_messages[]
@@ -711,6 +730,9 @@ enum community_visibility {
 }
 
 enum notification_type {
+  POST_TAGGED
+  POST_COMMENTED
+  SAVED_SEARCH_MATCH
   ACTIVITY_JOINED
   COMMUNITY_JOINED
   POST_LIKED
@@ -723,11 +745,13 @@ enum notification_type {
 }
 
 enum invite_visibility {
+  PRIVATE
   PUBLIC
   FOLLOWERS_FRIENDS
 }
 
 enum post_type {
+  MOMENT_POST
   STANDARD_POST
   INVITE_POST
   POLL_POST
@@ -794,6 +818,9 @@ model connections {
 }
 
 model business_profiles {
+  analytics business_analytics_events[]
+  campaigns promotion_campaigns[]
+  updates business_updates[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   owner_id String @db.Uuid
   name String @db.VarChar(100)
@@ -819,6 +846,8 @@ model business_profiles {
 }
 
 model business_events {
+  destination_approval destination_event_approvals?
+  updates business_updates[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   business_id String @db.Uuid
   category_id String @db.Uuid
@@ -887,4 +916,338 @@ model activity_business_links {
 
   @@index([business_event_id])
   @@index([business_id])
+}
+
+model moment_venues {
+  post_id String @id @db.Uuid
+  category_id String? @db.Uuid
+  city String @db.VarChar(100)
+  name String @db.VarChar(140)
+  latitude Float
+  longitude Float
+  provider_id String @db.VarChar(300)
+  credit String? @db.VarChar(140)
+  post posts @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  category activity_categories? @relation(fields: [category_id], references: [id], onDelete: SetNull)
+
+  @@index([city, latitude, longitude])
+  @@index([category_id])
+}
+
+model post_friend_tags {
+  post_id String @db.Uuid
+  user_id String @db.Uuid
+  removed_at DateTime? @db.Timestamptz(6)
+  post posts @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  user users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([post_id, user_id])
+  @@index([user_id, post_id])
+}
+
+model post_comment_threads {
+  reply_id String @id @db.Uuid
+  parent_id String @db.Uuid
+  reply post_comments @relation("reply_link", fields: [reply_id], references: [id], onDelete: Cascade)
+  parent post_comments @relation("thread_parent", fields: [parent_id], references: [id], onDelete: Cascade)
+
+  @@index([parent_id])
+}
+
+
+
+model admin_staff {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auth_user_id String @unique @db.Uuid
+  role String @db.VarChar(24)
+  status String @db.VarChar(12)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  mfa_setup_at DateTime? @db.Timestamptz(6)
+  recovery_pending Boolean @default(false)
+  recovery_until DateTime? @db.Timestamptz(6)
+  sessions admin_sessions[]
+  factors admin_totp_factors[]
+  invitations admin_invitations[]
+
+  @@index([status, role])
+}
+
+model admin_invitations {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  staff_id String @db.Uuid
+  invited_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  expires_at DateTime @db.Timestamptz(6)
+  accepted_at DateTime? @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  staff admin_staff @relation(fields: [staff_id], references: [id], onDelete: Restrict)
+
+  @@index([staff_id, expires_at])
+}
+
+model admin_totp_factors {
+  id String @id @db.Uuid
+  staff_id String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  staff admin_staff @relation(fields: [staff_id], references: [id], onDelete: Restrict)
+
+  @@index([staff_id, revoked_at])
+}
+
+model admin_sessions {
+  id String @id @db.Char(64)
+  staff_id String @db.Uuid
+  provider_session_id String @unique @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  last_seen_at DateTime @db.Timestamptz(6)
+  mfa_at DateTime? @db.Timestamptz(6)
+  factor_id String? @db.Uuid
+  enrollment_id String? @db.Uuid
+  enrollment_started_at DateTime? @db.Timestamptz(6)
+  mfa_failures Int @default(0)
+  revoked_at DateTime? @db.Timestamptz(6)
+  staff admin_staff @relation(fields: [staff_id], references: [id], onDelete: Restrict)
+
+  @@index([staff_id, revoked_at])
+}
+
+model admin_audit_events {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actor_staff_id String? @db.Uuid
+  target_staff_id String? @db.Uuid
+  action String @db.VarChar(40)
+  reason String? @db.VarChar(32)
+  result String @db.VarChar(12)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at, id])
+  @@index([actor_staff_id, created_at])
+}
+
+model ai_search_runs {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id String @db.Uuid
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+  started_at DateTime @default(now()) @db.Timestamptz(6)
+  expires_at DateTime @db.Timestamptz(6)
+  state String @db.VarChar(12)
+  @@index([account_id, started_at])
+}
+
+model ai_provider_attempts {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id String? @db.Uuid
+  account users? @relation(fields: [account_id], references: [id], onDelete: SetNull)
+  feature String @db.VarChar(24)
+  model String @db.VarChar(80)
+  effective_model String? @db.VarChar(120)
+  pricing_version String @db.VarChar(40)
+  started_at DateTime @default(now()) @db.Timestamptz(6)
+  state String @db.VarChar(12)
+  input_tokens Int?
+  output_tokens Int?
+  reasoning_tokens Int?
+  cached_tokens Int?
+  duration_ms Int?
+  reserved_micros Int
+  estimated_micros Int?
+  @@index([started_at])
+  @@index([account_id, started_at])
+  @@index([feature, started_at])
+}
+
+model ai_cache_days {
+  day DateTime @db.Date
+  feature String @db.VarChar(24)
+  hits Int @default(0)
+  misses Int @default(0)
+  @@id([day, feature])
+}
+
+model membership_grants {
+  account_id String @db.Uuid
+  source String @db.VarChar(16)
+  starts_at DateTime @db.Timestamptz(6)
+  ends_at DateTime @db.Timestamptz(6)
+  state String @db.VarChar(16)
+  updated_at DateTime @updatedAt @db.Timestamptz(6)
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+  @@id([account_id, source])
+}
+
+model subscription_events {
+  receipt subscription_receipts?
+  id String @id @db.VarChar(140)
+  account_id String @db.Uuid
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+  provider String @db.VarChar(24)
+  event_type String @db.VarChar(16)
+  period_end DateTime @db.Timestamptz(6)
+  received_at DateTime @default(now()) @db.Timestamptz(6)
+  @@index([account_id, received_at])
+}
+
+model subscription_receipts {
+  event_id String @id @db.VarChar(140)
+  event subscription_events @relation(fields: [event_id], references: [id], onDelete: Cascade)
+  currency String @db.VarChar(3)
+  amount_minor Int
+  pricing_version String @db.VarChar(40)
+}
+
+model announcement_templates {
+  id String @id @db.VarChar(50)
+  title String @db.VarChar(120)
+  body String @db.VarChar(500)
+  dismissals announcement_dismissals[]
+}
+
+model announcement_dismissals {
+  template_id String @db.VarChar(50)
+  account_id String @db.Uuid
+  dismissed_at DateTime @default(now()) @db.Timestamptz(6)
+  template announcement_templates @relation(fields: [template_id], references: [id], onDelete: Cascade)
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+  @@id([template_id, account_id])
+}
+
+model discovery_preferences {
+  account_id String @id @db.Uuid
+  organic_affinities Boolean @default(true)
+  personalized_ads Boolean @default(false)
+  analytics_opt_out Boolean @default(false)
+  destination_events Boolean @default(false)
+  reset_at DateTime? @db.Timestamptz(6)
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+}
+
+model affinity_feedback {
+  account_id String @db.Uuid
+  interest_id String @db.Uuid
+  snooze_until DateTime? @db.Timestamptz(6)
+  dismissed Boolean @default(false)
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+  interest interests @relation(fields: [interest_id], references: [id], onDelete: Cascade)
+  @@id([account_id, interest_id])
+}
+
+model saved_discover_searches {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id String @db.Uuid
+  query String @db.VarChar(120)
+  city String @db.VarChar(210)
+  category String @db.VarChar(120)
+  time String @db.VarChar(12)
+  alerts Boolean @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+  deliveries saved_search_deliveries[]
+  @@unique([account_id, query, city, category, time])
+  @@index([alerts, created_at])
+}
+
+model saved_search_deliveries {
+  search_id String @db.Uuid
+  activity_id String @db.Uuid
+  search saved_discover_searches @relation(fields: [search_id], references: [id], onDelete: Cascade)
+  activity activities @relation(fields: [activity_id], references: [id], onDelete: Cascade)
+  @@id([search_id, activity_id])
+}
+
+model destination_event_approvals {
+  event_id String @id @db.Uuid
+  region String @db.VarChar(100)
+  approved_by String? @db.Uuid
+  approved_at DateTime @default(now()) @db.Timestamptz(6)
+  event business_events @relation(fields: [event_id], references: [id], onDelete: Cascade)
+  reviewer users? @relation(fields: [approved_by], references: [id], onDelete: SetNull)
+}
+
+model business_analytics_events {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  business_id String? @db.Uuid
+  business business_profiles? @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  target_id String @db.Uuid
+  kind String @db.VarChar(24)
+  viewer_key String @db.VarChar(64)
+  bucket DateTime @db.Timestamptz(6)
+  @@unique([target_id, kind, viewer_key, bucket])
+  @@index([business_id, bucket])
+  @@index([bucket])
+}
+
+model promotion_campaigns {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  business_id String @db.Uuid
+  business business_profiles @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  target_id String @db.Uuid
+  target_kind String @db.VarChar(12)
+  objective String @db.VarChar(20)
+  category String @db.VarChar(80)
+  area String @db.VarChar(100)
+  wider_region Boolean @default(false)
+  state String @default("DRAFT") @db.VarChar(16)
+  starts_at DateTime @db.Timestamptz(6)
+  ends_at DateTime @db.Timestamptz(6)
+  daily_minor Int
+  total_minor Int
+  cpm_minor Int
+  currency String @db.VarChar(3)
+  pricing_version String @db.VarChar(40)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  reviews promotion_reviews[]
+  ledger promotion_ledger[]
+  feedback promotion_feedback[]
+  @@index([business_id, created_at])
+  @@index([state, ends_at])
+}
+
+model promotion_reviews {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_id String @db.Uuid
+  reviewer_id String? @db.Uuid
+  decision String @db.VarChar(16)
+  reason String @db.VarChar(240)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  campaign promotion_campaigns @relation(fields: [campaign_id], references: [id], onDelete: Cascade)
+  reviewer users? @relation(fields: [reviewer_id], references: [id], onDelete: SetNull)
+}
+
+model promotion_ledger {
+  id String @id @db.Uuid
+  campaign_id String @db.Uuid
+  campaign promotion_campaigns @relation(fields: [campaign_id], references: [id], onDelete: Cascade)
+  viewer_key String @db.VarChar(64)
+  day DateTime @db.Date
+  kind String @db.VarChar(16)
+  amount_minor Int
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@index([campaign_id, day, viewer_key])
+}
+
+model promotion_feedback {
+  campaign_id String @db.Uuid
+  account_id String @db.Uuid
+  kind String @db.VarChar(12)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  campaign promotion_campaigns @relation(fields: [campaign_id], references: [id], onDelete: Cascade)
+  account users @relation(fields: [account_id], references: [id], onDelete: Cascade)
+  @@id([campaign_id, account_id])
+}
+
+model business_updates {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  business_id String @db.Uuid
+  event_id String? @db.Uuid
+  content String
+  image_path String?
+  show_venue Boolean @default(false)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  business business_profiles @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  event business_events? @relation(fields: [event_id], references: [id], onDelete: SetNull)
+
+  @@index([business_id, created_at])
+  @@index([event_id])
 }

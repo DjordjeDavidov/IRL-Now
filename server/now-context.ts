@@ -1,5 +1,7 @@
 import "server-only";
 
+import { generateManagedJson, recordAiCache } from "@/server/ai-usage";
+
 import { localPart, nowCities, type ContextPreference, type Weather } from "@/lib/now-mode";
 
 const lifetime = 15 * 60_000;
@@ -41,17 +43,11 @@ export async function nowWeather(): Promise<Record<string, Weather>> {
 
 let ranking: { until: number; result: Promise<ContextPreference> } | undefined;
 
-async function formatPreference(apiKey: string, hour: number): Promise<ContextPreference> {
+async function formatPreference(hour: number): Promise<ContextPreference> {
   try {
-    const { GoogleGenAI } = await import("@google/genai");
-    const model = new GoogleGenAI({ apiKey });
-    const response = await model.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: `For civil hour ${hour} (0–23), suggest an activity-format ordering from fixed options online, indoors, outdoors. Return a JSON object with those three keys and integer values from -3 to 3. Consider generic time-of-day suitability only. Do not add keys or claim venue availability.`,
-      config: { abortSignal: AbortSignal.timeout(2000), responseMimeType: "application/json", temperature: 0,
-        maxOutputTokens: 128, thinkingConfig: { thinkingBudget: 0 } },
-    });
-    const value: unknown = JSON.parse(response.text ?? "{}");
+    const value: unknown = await generateManagedJson("now-format", null,
+      `For civil hour ${hour} (0–23), suggest an activity-format ordering from fixed options online, indoors, outdoors. Return a JSON object with those three keys and integer values from -3 to 3. Consider generic time-of-day suitability only. Do not add keys or claim venue availability.`,
+      { temperature: 0, maxOutputTokens: 256 }, JSON.parse);
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     const validated: ContextPreference = {};
     for (const key of ["online", "indoors", "outdoors"] as const) {
@@ -65,11 +61,12 @@ async function formatPreference(apiKey: string, hour: number): Promise<ContextPr
 }
 
 export function nowFormatPreference(): Promise<ContextPreference> {
-  const key = process.env.GEMINI_API_KEY;
-  if (process.env.IRL_NOW_GEMINI !== "true" || !key) return Promise.resolve({});
+  if (process.env.IRL_NOW_GEMINI !== "true" || process.env.IRL_AI_KILL_SWITCH === "true" || !process.env.GEMINI_API_KEY) return Promise.resolve({});
   const now = Date.now();
+  const hit = Boolean(ranking && ranking.until > now);
+  void recordAiCache("now-format", hit).catch(() => {});
   if (!ranking || ranking.until <= now) {
-    ranking = { until: now + 30 * 60_000, result: formatPreference(key, localPart(now).hour) };
+    ranking = { until: now + 30 * 60_000, result: formatPreference(localPart(now).hour) };
   }
   return ranking.result;
 }

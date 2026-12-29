@@ -1,19 +1,29 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, authConfig, isAuthCookie } from "@/lib/auth/config";
+import { ADMIN_AUTH_COOKIE, adminAuthConfig, adminCookiePath, isAdminProviderCookie } from "@/lib/auth/admin-config";
 
 export async function proxy(request: NextRequest) {
-  const config = authConfig();
-  if (!config || !request.cookies.getAll().some(({ name }) => isAuthCookie(name))) return NextResponse.next();
+  const admin = request.nextUrl.pathname === "/admin" || request.nextUrl.pathname.startsWith("/admin/");
+  const config = admin ? adminAuthConfig() : authConfig();
+  const recognized = admin ? isAdminProviderCookie : isAuthCookie;
+  const path = admin ? adminCookiePath : "/";
+  const cookieOptions = { name: admin ? ADMIN_AUTH_COOKIE : AUTH_COOKIE, path, httpOnly: true,
+    sameSite: (admin ? "strict" : "lax") as "strict" | "lax", secure: config?.origin.startsWith("https:") ?? true };
   let response = NextResponse.next({ request });
+  if (admin) response.headers.set("Cache-Control", "private, no-store");
+  if (!config || !request.cookies.getAll().some(({ name }) => recognized(name))) return response;
   const supabase = createServerClient(config.url, config.key, {
-    cookieOptions: { name: AUTH_COOKIE, path: "/", httpOnly: true, sameSite: "lax", secure: config.origin.startsWith("https:") },
+    cookieOptions,
     cookies: {
-      getAll: () => request.cookies.getAll(),
+      getAll: () => admin ? request.cookies.getAll().filter(({ name }) => recognized(name)) : request.cookies.getAll(),
       setAll: (changes, headers) => {
-        for (const { name, value } of changes) request.cookies.set(name, value);
+        const permitted = admin ? changes.filter(({ name }) => recognized(name)) : changes;
+        for (const { name, value } of permitted) request.cookies.set(name, value);
         response = NextResponse.next({ request });
-        for (const { name, value, options } of changes) response.cookies.set(name, value, options);
+        for (const { name, value, options } of permitted) {
+          response.cookies.set(name, value, admin ? { ...options, ...cookieOptions } : options);
+        }
         for (const [name, value] of Object.entries(headers ?? {})) response.headers.set(name, value);
         response.headers.set("Cache-Control", "private, no-store");
       },

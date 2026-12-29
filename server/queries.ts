@@ -15,7 +15,7 @@ import { calculateUserMatchScore, type MatchableUser } from "@/lib/user-match";
 import { computeProfileCautionState } from "@/lib/trust-safety";
 import { getMeetupFeedbackDelegate, safeFindManyMeetupFeedback } from "@/lib/meetup-feedback-store";
 
-const feedPostInclude = (viewerId: string) => ({
+const feedPostInclude = (viewerId: string, social = false) => ({
   users: {
     select: {
       ...publicUserSelect,
@@ -40,8 +40,11 @@ const feedPostInclude = (viewerId: string) => ({
   post_likes: true,
   post_saves: true,
   post_comments: {
-    where: { users: { is: visibleProfileWhere(viewerId) } },
+    where: { users: { is: visibleProfileWhere(viewerId) }, ...(social && {
+      OR: [{ reply_link: { is: null } }, { reply_link: { is: { parent: { is: { users: { is: visibleProfileWhere(viewerId) } } } } } }],
+    }) },
     include: {
+      ...(social && { reply_link: { select: { parent_id: true } } }),
       users: {
         select: {
           ...publicUserSelect,
@@ -133,20 +136,34 @@ export async function getOnboardingData() {
   };
 }
 
-export function getVisiblePost(userId: string, id: string) {
+export async function getVisiblePost(userId: string, id: string) {
+  const social = await (await import("@/server/social-schema")).hasSocialFeed();
   return prisma.posts.findFirst({
     where: visiblePostWhere(userId, { id }),
-    include: feedPostInclude(userId),
+    include: feedPostInclude(userId, social),
   });
 }
 
-export function getHomePosts(userId: string, tab: HomeFeedTab) {
+export async function getHomePosts(userId: string, tab: HomeFeedTab) {
+  const social = await (await import("@/server/social-schema")).hasSocialFeed();
   return prisma.posts.findMany({
     where: visiblePostWhere(userId, followingFeedFilter(userId, tab)),
     orderBy: { created_at: "desc" },
     take: 20,
-    include: feedPostInclude(userId),
+    include: feedPostInclude(userId, social),
   });
+}
+
+export async function getMomentFeed(userId: string, city: string, connections: boolean) {
+  if (!await (await import("@/server/social-schema")).hasSocialFeed()) return null;
+  const { publicMomentWhere } = await import("@/server/moments");
+  return prisma.posts.findMany({ where: visiblePostWhere(userId, { post_type: "MOMENT_POST", OR: [
+    { author_id: userId },
+    ...(connections ? [{ users: { is: { OR: [
+      { connection_low: { some: { user_high_id: userId, accepted_at: { not: null } } } },
+      { connection_high: { some: { user_low_id: userId, accepted_at: { not: null } } } },
+    ] } } }] : [{ AND: [publicMomentWhere(userId), { moment_venue: { is: { city } } }] }]),
+  ] }), orderBy: [{ created_at: "desc" }, { id: "desc" }], take: 24, include: feedPostInclude(userId, true) });
 }
 
 const homeActivitySelect = {
@@ -489,6 +506,7 @@ export async function getHomeNearby(userId: string, context: HomeContext, now: D
 }
 
 async function getProfilePageDataForTarget(viewerId: string, targetUserId: string) {
+  const social = await (await import("@/server/social-schema")).hasSocialFeed();
   const meetupFeedbackDelegate = getMeetupFeedbackDelegate();
   const profilePlans = {
     ...visibleActivityWhere(viewerId),
@@ -632,7 +650,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
           OR: [{ activity_id: null }, { activities: { is: profilePlans } }],
         }),
       }),
-      include: feedPostInclude(viewerId),
+      include: feedPostInclude(viewerId, social),
       orderBy: { created_at: "desc" },
       take: 40,
     }),
@@ -643,7 +661,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
       },
       include: {
         posts: {
-          include: feedPostInclude(viewerId),
+          include: feedPostInclude(viewerId, social),
         },
       },
       orderBy: { created_at: "desc" },
@@ -656,7 +674,7 @@ async function getProfilePageDataForTarget(viewerId: string, targetUserId: strin
       },
       include: {
         posts: {
-          include: feedPostInclude(viewerId),
+          include: feedPostInclude(viewerId, social),
         },
       },
       orderBy: { created_at: "desc" },
@@ -1379,6 +1397,7 @@ export async function getCommunitiesPageData(userId: string) {
 }
 
 export async function getCommunityPageData(userId: string, slug: string) {
+  const social = await (await import("@/server/social-schema")).hasSocialFeed();
   const upcomingWhere = upcomingActivityWhere(userId, new Date());
   const postsWhere = visiblePostWhere(userId);
   const community = await prisma.communities.findUnique({
@@ -1451,7 +1470,7 @@ export async function getCommunityPageData(userId: string, slug: string) {
   const posts = canViewPrivate
     ? await prisma.posts.findMany({
         where: visiblePostWhere(userId, { community_id: community.id }),
-        include: feedPostInclude(userId),
+        include: feedPostInclude(userId, social),
         orderBy: {
           created_at: "desc",
         },

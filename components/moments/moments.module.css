@@ -1,0 +1,38 @@
+.page { display: grid; gap: 1rem; max-width: 72rem; margin-inline: auto; }
+.composer, .grid { display: grid; gap: 1rem; align-items: start; }
+.composerPhoto { min-width: 0; }
+.composerPhoto figure { display: grid; gap: .4rem; margin-block-end: .5rem; }
+.composerPhoto figure img { width: 100%; max-height: 22rem; object-fit: contain; border-radius: 1rem; background: var(--irl-subtle); }
+.composerPhoto figcaption, .muted { color: var(--irl-muted); font-size: .85rem; }
+.fields, .tagPicker { display: grid; gap: .8rem; min-width: 0; }
+.fields label, .tagPicker label { display: grid; gap: .35rem; font-weight: 650; font-size: .9rem; }
+.fields :is(select,input:not([type="checkbox"]),textarea), .tagPicker input {
+  padding: .58rem .65rem; min-width: 0; min-height: 44px; border: 1px solid var(--irl-outline);
+  background: var(--irl-surface); color: var(--irl-ink); border-radius: .65rem;
+}
+.fields :is(summary,label span) { color: var(--irl-muted); }
+.fields summary { cursor: pointer; padding: .55rem 0; }
+.fields summary:focus-visible, .tagPicker button:focus-visible { outline: 2px solid var(--irl-primary); outline-offset: 2px; }
+.mapChoice { display: grid; gap: .35rem; background: var(--irl-primary-subtle); padding: .8rem; border-radius: .75rem; }
+.mapChoice label:first-child { display: flex; align-items: center; gap: .5rem; }
+.mapChoice input { accent-color: var(--irl-primary); width: 1.15rem; height: 1.15rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.error { color: var(--irl-error); font-size: .875rem; }
+.tag { justify-self: start; display: inline-flex; align-items: center; gap: .35rem; background: var(--irl-primary-subtle); padding-inline: .65rem; border-radius: 1rem; }
+.tag button { min-width: 32px; min-height: 36px; }
+.tagPicker ul { display: grid; gap: .25rem; }
+.tagPicker li button { display: flex; width: 100%; align-items: center; gap: .55rem; text-align: left; padding: .4rem; border: 1px solid var(--irl-border); border-radius: .7rem; }
+.tagPicker li button:hover { background: var(--irl-subtle); }
+.tagPicker li small { display: block; color: var(--irl-muted); }
+.tile { display: grid; gap: .4rem; border-radius: 1rem; overflow: hidden; padding: .65rem; border: 1px solid var(--irl-border); background: var(--irl-surface); }
+.tile img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: .6rem; }
+.momentStrip { display: none; }
+@media (min-width: 48rem) { .grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (min-width: 48rem) {
+  .momentStrip { display: flex; gap: .55rem; overflow-x: auto; padding-block: .2rem; }
+  .momentStrip a { position: relative; flex: 0 0 clamp(6.5rem,18%,12rem); aspect-ratio: 3/4; overflow: hidden; border-radius: .8rem; background: var(--irl-subtle); }
+  .momentStrip img { width: 100%; height: 100%; object-fit: cover; }
+  .momentStrip span { position: absolute; inset: auto 0 0; padding: 1.1rem .45rem .55rem; background: linear-gradient(transparent,#12101ff0); color: white; font-size: .8rem; font-weight: 700; overflow-wrap: anywhere; max-height: 65%; overflow: hidden; }
+  .momentStrip a:focus-visible { outline: 2px solid var(--irl-primary); outline-offset: 2px; }
+}
+@media (min-width: 64rem) { .composer { grid-template-columns: minmax(0,1.1fr) minmax(16rem,.9fr); gap: 1.4rem; } }

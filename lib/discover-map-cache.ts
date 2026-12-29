@@ -1,4 +1,4 @@
-import { pointInBounds, type MapPlan, type MapVenue, type Viewport } from "@/lib/discover";
+import { mapItemExpiry, pointInBounds, type MapItem, type MapVenue, type Viewport } from "@/lib/discover";
 
 export const mapRevisionCookie = "irl-discover-map-revision";
 
@@ -73,10 +73,10 @@ export function mapCoverage(
   return { root, requested: covered ? requested.filter((area) => overlaps(area.bounds, viewport)) : requested, covered, limited };
 }
 
-export function mapCachedPlans(entries: Iterable<MapAreaEntry>, now: number, ttl: number): MapPlan[] {
+export function mapCachedPlans(entries: Iterable<MapAreaEntry>, now: number, ttl: number): MapItem[] {
   const ordered = [...entries].filter((entry) => entry.fetchedAt + ttl > now && !entry.data.unavailable)
     .sort((a, b) => b.fetchedAt - a.fetchedAt || b.id.length - a.id.length);
-  const plans = new Map<string, MapPlan>();
+  const plans = new Map<string, MapItem>();
   const seen = new Set<string>();
   const newerComplete: Viewport[] = [];
   for (const entry of ordered) {
@@ -85,12 +85,15 @@ export function mapCachedPlans(entries: Iterable<MapAreaEntry>, now: number, ttl
         if (seen.has(plan.id)) continue;
         seen.add(plan.id);
         // A newer complete overlapping snapshot supersedes an older result, including removals.
-        if (Date.parse(plan.startsAt) > now && !newerComplete.some((bounds) => pointInBounds(plan.point, bounds))) {
+        if (mapItemExpiry(plan) > now && !newerComplete.some((bounds) => pointInBounds(plan.point, bounds))) {
           plans.set(plan.id, plan);
         }
       }
     }
     if (!entry.data.limited) newerComplete.push(entry.bounds);
   }
-  return [...plans.values()].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
+  return [...plans.values()].sort((a, b) => {
+    const time = a.type === "moment" && b.type === "moment" ? Date.parse(b.publishedAt) - Date.parse(a.publishedAt) : mapItemExpiry(a) - mapItemExpiry(b);
+    return time || a.id.localeCompare(b.id);
+  });
 }

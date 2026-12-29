@@ -9,7 +9,7 @@
 
 .selector {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(3.2rem, 1fr));
   gap: .22rem;
   padding: .26rem;
   margin-bottom: 1.15rem;
@@ -35,6 +35,7 @@
 .selector button:hover { background: var(--irl-subtle); }
 .selector button[aria-pressed="true"] { background: var(--irl-primary-subtle); color: var(--irl-primary); }
 .selector button:disabled { opacity: .7; cursor: progress; }
+@media (max-width: 420px) { .selector button { flex-direction: column; gap: .12rem; } .selector button svg { width: .9rem; height: .9rem; } }
 
 .contentForm { display: grid; gap: .9rem; }
 .authorBar { display: flex; justify-content: space-between; align-items: center; gap: .7rem; }

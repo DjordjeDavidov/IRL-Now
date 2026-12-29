@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { saveBusinessAction } from "@/actions/business";
 import { BusinessAccessButton, BusinessNotificationPreference, InviteBusinessMember } from "@/components/business/business-access-form";
 import { BusinessProfileForm } from "@/components/business/business-forms";
+import { BusinessUpdateCard } from "@/components/business/business-update-card";
+import { BusinessUpdateForm } from "@/components/business/business-update-form";
 import { BusinessManagementShell } from "@/components/business/business-management-shell";
 import review from "@/components/business/business-review.module.css";
 import { PlanCover } from "@/components/plans/plan-media";
@@ -17,6 +19,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserOrRedirect } from "@/server/auth";
 import { findManagedBusiness } from "@/server/business";
 import { getBusinessAccess, hasBusinessAccessTables } from "@/server/business-access";
+import { publicBusinessUpdates } from "@/server/business-updates";
+import { hasSocialFeed } from "@/server/social-schema";
 import { hasCompletedBusinessOnboarding } from "@/server/onboarding";
 import { activityIdPattern } from "@/server/plan-queries";
 import { hasBusinessTables } from "@/server/sprint-five";
@@ -26,6 +30,8 @@ export default async function ManageBusinessPage({ params }: { params: Promise<{
   const editing = id !== "new";
   const business = editing && activityIdPattern.test(id) ? await findManagedBusiness(viewer.id, id) : null;
   if (editing && !business) notFound();
+  const social = Boolean(business) && await hasSocialFeed();
+  const updates = social ? await publicBusinessUpdates(id, viewer.id) : [];
   if (!editing && !viewer.profile?.full_name && !await hasCompletedBusinessOnboarding(viewer.id)) redirect("/onboarding");
   const roles = Boolean(business) && await hasBusinessAccessTables();
   const ownsBusiness = business?.owner_id === viewer.id;
@@ -48,8 +54,11 @@ export default async function ManageBusinessPage({ params }: { params: Promise<{
       </div>
       <nav className={review.shortcuts} aria-label="Business actions">
         <Link className={review.shortcut} href={`/business/manage/${id}/events/new`}><CalendarPlus aria-hidden />Create event</Link>
+        <Link className={review.shortcut} href={`/business/manage/${id}/insights`}>Business insights</Link>
+        <Link className={review.shortcut} href={`/business/manage/${id}/promotions`}>Promotions</Link>
         <Link className={review.shortcut} href="#manage-events"><CalendarDays aria-hidden />Manage events</Link>
         <Link className={review.shortcut} href={`/business/${id}`}><ExternalLink aria-hidden />View public profile</Link>
+        {social && <Link className={review.shortcut} href="#business-updates"><Pencil aria-hidden />Publish update</Link>}
         <Link className={review.shortcut} href="#edit-business"><Pencil aria-hidden />Edit business profile</Link>
         {managesTeam && <Link className={review.shortcut} href="#manage-team"><Users aria-hidden />Manage team</Link>}
         {(managesTeam || viewer.profile?.full_name) && <Link className={review.shortcut} href={managesTeam ? "#pending-invitations" : "/business/manage#business-invitations"}><Mail aria-hidden />Pending invitations{managesTeam && pending.length > 0 ? ` (${pending.length})` : ""}</Link>}
@@ -60,9 +69,19 @@ export default async function ManageBusinessPage({ params }: { params: Promise<{
       {business.events.map((event) => <div className={styles.row} key={event.id}>
         <div><Link className={styles.textLink} href={businessEventHref(id, event.id)}>{event.title}</Link>
           <p className={styles.meta}>{formatDiscoverDate(event.start_time.toISOString(), event.timezone)}</p></div>
-        <Link className={buttons.secondary} href={`/business/manage/${id}/events/${event.id}`}>Edit event</Link>
+        <div className={styles.actions}><Link className={buttons.secondary} href={`/business/manage/${id}/events/${event.id}`}>Edit event</Link>
+          <Link className={buttons.textButton} href={`/business/manage/${id}/promotions?event=${event.id}`}>Promote event</Link></div>
       </div>)}
       {!business.events.length && <p className={styles.meta}>No events published yet.</p>}
+    </section>}
+    {social && business && <section className={`${styles.panel} ${review.section}`} id="business-updates">
+      <h2>Business updates</h2>
+      <details><summary>Write an update</summary><BusinessUpdateForm business={id} events={business.events} /></details>
+      {updates.map((update) => <div key={update.id}><BusinessUpdateCard update={update} />
+        <Link className={buttons.textButton} href={`/business/manage/${id}/promotions?post=${update.id}`}>Boost post</Link>
+        <details><summary>Edit or delete update</summary><BusinessUpdateForm business={id} events={business.events} update={update} /></details>
+      </div>)}
+      {!updates.length && <p className={styles.meta}>No updates published yet.</p>}
     </section>}
     {(business || await hasBusinessTables()) ? <div id="edit-business" className={review.section}>
       <BusinessProfileForm key={`${business?.logo_url ?? ""}:${business?.cover_url ?? ""}`}

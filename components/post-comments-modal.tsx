@@ -13,6 +13,7 @@ type Props = {
   postId: string;
   commentsCount: number;
   comments: PostComment[];
+  threaded?: boolean;
   action: (state: InteractionState, formData: FormData) => Promise<InteractionState>;
 };
 
@@ -49,9 +50,14 @@ function CommentAvatar({ name, avatarUrl }: { name: string; avatarUrl: string | 
   );
 }
 
-export function PostCommentsModal({ postId, commentsCount, comments, action, compactClassName }: Props) {
+export function PostCommentsModal({ postId, commentsCount, comments, action, compactClassName, threaded }: Props) {
   const [isOpen, setIsOpen] = useState(false);
-  const [state, formAction] = useActionState(action, initialInteractionState);
+  const [reply, setReply] = useState<PostComment | null>(null);
+  const [state, formAction] = useActionState(async (previous: InteractionState, form: FormData) => {
+    const result = await action(previous, form);
+    if (result.status === "success") setReply(null);
+    return result;
+  }, initialInteractionState);
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
@@ -79,7 +85,8 @@ export function PostCommentsModal({ postId, commentsCount, comments, action, com
     formRef.current?.reset();
     textareaRef.current?.focus();
     router.refresh();
-  }, [router, state.status]);
+  }, [router, state]);
+  const ordered = comments.filter((item) => !item.parentId).flatMap((parent) => [parent, ...comments.filter((item) => item.parentId === parent.id)]);
 
   return (
     <>
@@ -131,8 +138,8 @@ export function PostCommentsModal({ postId, commentsCount, comments, action, com
 
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
               {comments.length > 0 ? (
-                comments.map((comment) => (
-                  <div className="flex items-start gap-3" key={comment.id}>
+                ordered.map((comment) => (
+                  <div className={`flex items-start gap-3 ${comment.parentId ? "ml-5 sm:ml-10" : ""}`} key={comment.id}>
                     <CommentAvatar avatarUrl={comment.author.avatarUrl} name={comment.author.name} />
                     <div className="min-w-0 flex-1 rounded-2xl border border-white/8 bg-white/[0.03] px-4 py-3">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -146,6 +153,10 @@ export function PostCommentsModal({ postId, commentsCount, comments, action, com
                       <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-200">
                         {comment.content}
                       </p>
+                      {threaded && !comment.parentId && <button type="button" className="mt-1 text-sm underline" onClick={() => {
+                        setReply(comment);
+                        textareaRef.current?.focus();
+                      }}>Reply</button>}
                     </div>
                   </div>
                 ))
@@ -165,10 +176,14 @@ export function PostCommentsModal({ postId, commentsCount, comments, action, com
             <div className="border-t border-white/8 bg-white/[0.02] px-5 py-4 sm:px-6">
               <form action={formAction} className="space-y-3" ref={formRef}>
                 <input name="postId" type="hidden" value={postId} />
+                {reply && <><input name="parentId" type="hidden" value={reply.id} />
+                  <p>Replying to {reply.author.name} <button type="button" className="underline" onClick={() => setReply(null)}>Cancel reply</button></p></>}
                 <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-3 transition-all duration-200 focus-within:border-indigo-300/24 focus-within:bg-white/[0.05] focus-within:shadow-[0_0_0_1px_rgba(129,140,248,0.18),0_0_24px_rgba(99,102,241,0.08)]">
                   <textarea
                     className="min-h-[92px] w-full resize-none bg-transparent text-sm leading-6 text-slate-100 outline-none placeholder:text-slate-500"
                     name="content"
+                    aria-label="Comment"
+                    required
                     placeholder="Write a comment..."
                     ref={textareaRef}
                   />

@@ -205,7 +205,7 @@ export function ProfileContent({
   const [selectedMedia, setSelectedMedia] = useState<{ src: string; caption: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const standardPosts = useMemo(() => posts.filter((post) => post.type === "standard_post"), [posts]);
+  const standardPosts = useMemo(() => posts.filter((post) => post.type === "standard_post" || post.type === "moment_post"), [posts]);
   const invitePosts = useMemo(() => posts.filter((post) => post.type === "invite_post"), [posts]);
   const pollPosts = useMemo(() => posts.filter((post) => post.type === "poll_post"), [posts]);
   const communityPosts = useMemo(() => posts.filter((post) => post.type === "community_post"), [posts]);

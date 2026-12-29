@@ -6,7 +6,7 @@ export const basemapStyles = {
   dark: "https://tiles.openfreemap.org/styles/fiord",
 };
 
-export const mapLayerIds = { venues: "irl-venues", planHeat: "irl-public-plans-heat" };
+export const mapLayerIds = { venues: "irl-venues", planHeat: "irl-public-plans-heat", momentsHeat: "irl-public-moments-heat" };
 
 export type MapCamera = Coordinates & { zoom: number };
 export function restoredMapCamera(raw: string | null, city: DiscoverCity): MapCamera {
